@@ -26,6 +26,8 @@ export interface LiveRoundState {
 	maxHole: number;
 	startedAt: string;
 	updatedAt: number; // ms; gana el cambio más nuevo entre la app y la notificación
+	// Vinculada a un torneo: la notificación sube cada toque a Supabase sola (sin abrir la app).
+	sync?: { url: string; key: string; token: string } | null;
 }
 
 export const liveRoundAvailable = native != null;

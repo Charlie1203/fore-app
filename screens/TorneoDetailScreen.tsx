@@ -263,6 +263,38 @@ function formatVsPar(vsPar: number): string {
   return vsPar === 0 ? 'E' : `${vsPar > 0 ? '+' : ''}${vsPar}`;
 }
 
+type Tarjeta = TournamentRoundScore & { enVivo?: boolean; thru?: number };
+
+/** Tarjetas publicadas + la que está jugando en vivo (si tiene), por índice de ronda. */
+function tarjetasDe(p: TournamentParticipant): Record<string, Tarjeta> {
+  const out: Record<string, Tarjeta> = { ...(p.roundScores ?? {}) };
+  if (p.live) {
+    out[String(p.live.roundIndex)] = {
+      roundIndex: p.live.roundIndex,
+      roundId: 'en-vivo',
+      totalScore: p.live.totalScore,
+      totalPar: p.live.totalPar,
+      vsPar: p.live.vsPar,
+      holes: p.live.holes,
+      courseName: p.live.courseName,
+      clubName: p.live.clubName,
+      date: new Date(),
+      enVivo: true,
+      thru: p.live.thru,
+    };
+  }
+  return out;
+}
+
+function EnVivoTag({ thru }: { thru: number }) {
+  return (
+    <View style={styles.enVivoTag}>
+      <View style={styles.enVivoDot} />
+      <Text style={styles.enVivoText}>En vivo · {thru === 18 ? '18 hoyos' : `hoyo ${thru}`}</Text>
+    </View>
+  );
+}
+
 /** Modal con la tarjeta de un participante. Si tiene más de una ronda cargada, deja
  * pasar de una a otra con las flechas — abrís desde una ronda puntual o desde el
  * general y desde ahí vas viendo todas las que cargó. */
@@ -273,9 +305,10 @@ function ScorecardModal({ participante, roundIndex, onClose, onChangeRoundIndex 
   onChangeRoundIndex: (i: number) => void;
 }) {
   if (!participante || roundIndex === null) return null;
-  const indices = Object.keys(participante.roundScores ?? {}).map(Number).sort((a, b) => a - b);
+  const tarjetas = tarjetasDe(participante);
+  const indices = Object.keys(tarjetas).map(Number).sort((a, b) => a - b);
   const pos = indices.indexOf(roundIndex);
-  const score: TournamentRoundScore | undefined = participante.roundScores?.[String(roundIndex)];
+  const score: Tarjeta | undefined = tarjetas[String(roundIndex)];
   if (!score || pos === -1) return null;
 
   const irA = (nuevaPos: number) => {
@@ -302,7 +335,7 @@ function ScorecardModal({ participante, roundIndex, onClose, onChangeRoundIndex 
             <TouchableOpacity onPress={() => irA(pos - 1)} disabled={pos === 0} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="chevron-back" size={20} color={pos === 0 ? COLORS.dim : COLORS.white} />
             </TouchableOpacity>
-            <Text style={styles.scorecardPagerText}>Ronda {roundIndex + 1}</Text>
+            <Text style={styles.scorecardPagerText}>Ronda {roundIndex + 1}{score.enVivo ? ` · en vivo (${score.thru} ${score.thru === 1 ? 'hoyo' : 'hoyos'})` : ''}</Text>
             <TouchableOpacity onPress={() => irA(pos + 1)} disabled={pos === indices.length - 1} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Ionicons name="chevron-forward" size={20} color={pos === indices.length - 1 ? COLORS.dim : COLORS.white} />
             </TouchableOpacity>
@@ -324,37 +357,45 @@ function Leaderboard({ totalRondas, participantes, onAbrirTarjeta }: { totalRond
   if (participantes.length === 0) return <LeaderboardEmpty />;
 
   // ?? 0 por participantes creados antes de que existieran estos campos.
+  // La vuelta en vivo suma al total como si ya estuviera cargada (así se ve en la TV).
   const filas = participantes
-    .map(p => ({ ...p, roundsPlayed: p.roundsPlayed ?? 0, vsParTotal: p.vsParTotal ?? 0 }))
+    .map(p => ({
+      ...p,
+      roundsPlayed: p.roundsPlayed ?? 0,
+      vsParTotal: (p.vsParTotal ?? 0) + (p.live?.vsPar ?? 0),
+      empezo: (p.roundsPlayed ?? 0) > 0 || !!p.live,
+    }))
     .sort((a, b) => {
-      if (a.roundsPlayed === 0 || b.roundsPlayed === 0) return b.roundsPlayed - a.roundsPlayed;
+      if (!a.empezo || !b.empezo) return (b.empezo ? 1 : 0) - (a.empezo ? 1 : 0);
       return a.vsParTotal - b.vsParTotal;
     });
 
   return (
     <View style={{ paddingTop: 8 }}>
       {filas.map((f, i) => {
-        const primeraRondaCargada = Object.keys(f.roundScores ?? {}).map(Number).sort((a, b) => a - b)[0];
+        const primeraRondaCargada = Object.keys(tarjetasDe(f)).map(Number).sort((a, b) => a - b)[0];
         return (
           <TouchableOpacity
             key={f.uid}
             style={styles.leaderboardRow}
-            disabled={f.roundsPlayed === 0 || primeraRondaCargada === undefined}
+            disabled={!f.empezo || primeraRondaCargada === undefined}
             onPress={() => onAbrirTarjeta(f, primeraRondaCargada)}
           >
             <Text style={styles.leaderboardPos}>{i + 1}</Text>
             <Avatar initials={f.initials} photoURL={f.photoURL} size={32} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.leaderboardNombre} numberOfLines={1}>{f.displayName}</Text>
-              <Text style={styles.leaderboardSub}>{f.roundsPlayed}/{totalRondas} cargadas</Text>
+              {f.live
+                ? <EnVivoTag thru={f.live.thru} />
+                : <Text style={styles.leaderboardSub}>{f.roundsPlayed}/{totalRondas} cargadas</Text>}
             </View>
             <Text style={[
               styles.leaderboardScore,
-              f.roundsPlayed === 0 ? styles.leaderboardScoreVacio : { color: f.vsParTotal <= 0 ? COLORS.lime : COLORS.red },
+              !f.empezo ? styles.leaderboardScoreVacio : { color: f.vsParTotal <= 0 ? COLORS.lime : COLORS.red },
             ]}>
-              {f.roundsPlayed === 0 ? '-' : formatVsPar(f.vsParTotal)}
+              {!f.empezo ? '-' : formatVsPar(f.vsParTotal)}
             </Text>
-            {f.roundsPlayed > 0 && <Ionicons name="chevron-forward" size={14} color={COLORS.dim} />}
+            {f.empezo && <Ionicons name="chevron-forward" size={14} color={COLORS.dim} />}
           </TouchableOpacity>
         );
       })}
@@ -368,7 +409,7 @@ function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { round
   if (participantes.length === 0) return <LeaderboardEmpty />;
 
   const filas = participantes
-    .map(p => ({ p, score: p.roundScores?.[String(roundIndex)] }))
+    .map(p => ({ p, score: tarjetasDe(p)[String(roundIndex)] as Tarjeta | undefined }))
     .sort((a, b) => {
       if (!a.score || !b.score) return (b.score ? 1 : 0) - (a.score ? 1 : 0);
       return a.score.vsPar - b.score.vsPar;
@@ -387,7 +428,9 @@ function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { round
           <Avatar initials={p.initials} photoURL={p.photoURL} size={32} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.leaderboardNombre} numberOfLines={1}>{p.displayName}</Text>
-            {!!score && <Text style={styles.leaderboardSub}>{score.totalScore} golpes</Text>}
+            {!!score && (score.enVivo
+              ? <EnVivoTag thru={score.thru ?? 1} />
+              : <Text style={styles.leaderboardSub}>{score.totalScore} golpes</Text>)}
           </View>
           <Text style={[styles.leaderboardScore, !score ? styles.leaderboardScoreVacio : { color: score.vsPar <= 0 ? COLORS.lime : COLORS.red }]}>
             {score ? formatVsPar(score.vsPar) : '-'}
@@ -673,8 +716,13 @@ export default function TorneoDetailScreen() {
     }
   }, [torneoId]);
 
-  // Se recarga al volver a la pantalla (después de editar o invitar jugadores).
-  useFocusEffect(useCallback(() => { recargar(); }, [recargar]));
+  // Se recarga al volver a la pantalla (después de editar o invitar jugadores), y
+  // mientras está abierta cada 20 segundos, para seguir las vueltas en vivo.
+  useFocusEffect(useCallback(() => {
+    recargar();
+    const id = setInterval(recargar, 20000);
+    return () => clearInterval(id);
+  }, [recargar]));
 
   if (loading || !torneo) {
     return (
@@ -687,7 +735,10 @@ export default function TorneoDetailScreen() {
   const isAdmin = torneo.createdBy === userId;
   const isParticipante = !!userId && torneo.participantUids.includes(userId);
   const misRoundsPlayed = participantes.find(p => p.uid === userId)?.roundsPlayed ?? 0;
-  const estado = estadoDeTorneo(torneo.roundDates, torneo.roundsWithScores, misRoundsPlayed, torneo.finalizedManually);
+  const estadoBase = estadoDeTorneo(torneo.roundDates, torneo.roundsWithScores, misRoundsPlayed, torneo.finalizedManually);
+  // Alguien jugando en vivo = el torneo ya arrancó, aunque nadie haya publicado tarjeta.
+  const hayEnVivo = participantes.some(p => !!p.live);
+  const estado = estadoBase === 'próximo' && hayEnVivo ? 'en curso' : estadoBase;
 
   const onJoin = async () => {
     if (!userId || joining) return;
@@ -781,6 +832,9 @@ const styles = StyleSheet.create({
 
   participantesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 8 },
   invitarLink: { fontSize: 12, fontWeight: '700', color: COLORS.lime },
+  enVivoTag: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  enVivoDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.lime },
+  enVivoText: { fontSize: 11, color: COLORS.lime, fontWeight: '600' },
   invitarEnCurso: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginHorizontal: 18, marginTop: 12, paddingVertical: 6 },
   participanteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#1a1a1a' },
   participanteNombre: { fontSize: 14, fontWeight: '600', color: COLORS.white },
