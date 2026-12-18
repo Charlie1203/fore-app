@@ -57,6 +57,12 @@
         "projectId": "2edd400c-817e-4764-b9b2-f8269e32259c"
       }
     },
-    "owner": "foregolfapp"
+    "owner": "foregolfapp",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2edd400c-817e-4764-b9b2-f8269e32259c"
+    }
   }
 }
