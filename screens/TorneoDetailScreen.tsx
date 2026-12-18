@@ -197,7 +197,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
         <View style={styles.participantesHeader}>
           <Text style={styles.sectionLabel}>Participantes ({participantes.length})</Text>
           {isAdmin && (
-            <TouchableOpacity onPress={() => navigation.navigate('InvitarJugadores', { torneoId: torneo.id, nombreTorneo: torneo.name, standalone: true })}>
+            <TouchableOpacity onPress={() => navigation.navigate('InvitarJugadores', { torneoId: torneo.id, nombreTorneo: torneo.name, standalone: true, yaParticipan: participantes.map(p => p.uid) })}>
               <Text style={styles.invitarLink}>+ Invitar</Text>
             </TouchableOpacity>
           )}
@@ -490,6 +490,15 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
           }
         </TouchableOpacity>
       )}
+      {isAdmin && (
+        <TouchableOpacity
+          style={styles.invitarEnCurso}
+          onPress={() => navigation.navigate('InvitarJugadores', { torneoId: torneo.id, nombreTorneo: torneo.name, standalone: true, yaParticipan: participantes.map(p => p.uid) })}
+        >
+          <Ionicons name="person-add-outline" size={15} color={COLORS.lime} />
+          <Text style={styles.invitarLink}>Invitar jugadores ({participantes.length} en el torneo)</Text>
+        </TouchableOpacity>
+      )}
       <TabBar tabs={tabs} tab={tab} onPress={onTabPress} />
       <ScrollView
         ref={pagerRef}
@@ -772,6 +781,7 @@ const styles = StyleSheet.create({
 
   participantesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 8 },
   invitarLink: { fontSize: 12, fontWeight: '700', color: COLORS.lime },
+  invitarEnCurso: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginHorizontal: 18, marginTop: 12, paddingVertical: 6 },
   participanteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#1a1a1a' },
   participanteNombre: { fontSize: 14, fontWeight: '600', color: COLORS.white },
   participanteSub: { fontSize: 12, color: COLORS.muted, marginTop: 1 },

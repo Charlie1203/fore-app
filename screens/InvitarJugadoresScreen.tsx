@@ -36,6 +36,7 @@ export default function InvitarJugadoresScreen() {
   const nombreTorneo: string = route.params?.nombreTorneo ?? 'tu torneo';
   // standalone = se abrió desde el detalle de un torneo ya creado, no desde el flujo de creación.
   const standalone: boolean = route.params?.standalone ?? false;
+  const yaParticipan: string[] = route.params?.yaParticipan ?? [];
   const [search, setSearch] = useState('');
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   const [usuarios, setUsuarios] = useState<AppUser[]>([]);
@@ -54,6 +55,7 @@ export default function InvitarJugadoresScreen() {
   const q = search.toLowerCase();
   const filtrados = usuarios.filter(u =>
     u.uid !== userId &&
+    !yaParticipan.includes(u.uid) &&
     (u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
   );
 
