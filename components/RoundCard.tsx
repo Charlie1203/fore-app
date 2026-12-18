@@ -261,9 +261,13 @@ function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { v
 						{comments.length > 0 ? comments.map(c => (
 							<View key={c.id} style={styles.commentRow}>
 								<TouchableOpacity onPress={() => abrirPerfil(c)}>
-									<View style={[styles.commentAvatar, { backgroundColor: COLORS.lime }]}>
-										<Text style={[styles.commentAvatarText, { color: '#0f0f0f' }]}>{c.authorInitials}</Text>
-									</View>
+									{c.authorPhotoURL
+										? <Image source={{ uri: c.authorPhotoURL }} style={styles.commentAvatar} />
+										: (
+											<View style={[styles.commentAvatar, { backgroundColor: COLORS.lime }]}>
+												<Text style={[styles.commentAvatarText, { color: '#0f0f0f' }]}>{c.authorInitials}</Text>
+											</View>
+										)}
 								</TouchableOpacity>
 								<View style={styles.commentBubble}>
 									<View style={styles.commentMeta}>
@@ -278,9 +282,13 @@ function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { v
 						)) : <Text style={styles.commentsEmpty}>Sin comentarios todavía. ¡Sé el primero!</Text>}
 					</ScrollView>
 					<View style={[styles.commentInput, { paddingBottom: kbHeight > 0 ? kbHeight + 12 : 12 + insets.bottom }]}>
-						<View style={[styles.commentAvatar, { backgroundColor: COLORS.lime }]}>
-							<Text style={[styles.commentAvatarText, { color: '#0f0f0f' }]}>{myInitials}</Text>
-						</View>
+						{profile?.photo_url
+							? <Image source={{ uri: profile.photo_url }} style={styles.commentAvatar} />
+							: (
+								<View style={[styles.commentAvatar, { backgroundColor: COLORS.lime }]}>
+									<Text style={[styles.commentAvatarText, { color: '#0f0f0f' }]}>{myInitials}</Text>
+								</View>
+							)}
 						<TextInput
 							ref={inputRef}
 							style={styles.commentTextInput}

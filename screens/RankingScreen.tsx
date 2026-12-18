@@ -1,4 +1,4 @@
-import { View, Text, ScrollView, StyleSheet, SafeAreaView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, SafeAreaView, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView as SafeAreaViewCtx } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useState, useEffect } from 'react';
@@ -15,7 +15,8 @@ const MEDAL: Record<number, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
 type Entry = { pos: number; round: Round; isMe: boolean };
 
-function Avatar({ initials, size = 40 }: { initials: string; size?: number }) {
+function Avatar({ initials, photoURL, size = 40 }: { initials: string; photoURL?: string | null; size?: number }) {
+  if (photoURL) return <Image source={{ uri: photoURL }} style={{ width: size, height: size, borderRadius: size / 2 }} />;
   return (
     <View style={[styles.avatar, { backgroundColor: COLORS.lime, width: size, height: size, borderRadius: size / 2 }]}>
       <Text style={[styles.avatarText, { color: '#0f0f0f', fontSize: size * 0.32 }]}>{initials}</Text>
@@ -33,7 +34,7 @@ function PodiumCard({ entry }: { entry: Entry }) {
   return (
     <TouchableOpacity style={[styles.podiumCard, isFirst && styles.podiumCardFirst]} onPress={abrirPerfil}>
       <Text style={styles.podiumMedal}>{MEDAL[entry.pos]}</Text>
-      <Avatar initials={round.authorInitials} size={isFirst ? 56 : 46} />
+      <Avatar initials={round.authorInitials} photoURL={round.authorPhotoURL} size={isFirst ? 56 : 46} />
       <Text style={[styles.podiumName, isFirst && { color: COLORS.white, fontSize: 13 }]} numberOfLines={1}>{round.authorName.split(' ')[0]}</Text>
       <Text style={[styles.podiumScore, { color: round.vsPar <= 0 ? COLORS.lime : COLORS.muted }]}>{round.totalScore}</Text>
       <Text style={[styles.podiumVsPar, { color: round.vsPar <= 0 ? COLORS.lime : COLORS.muted }]}>
@@ -113,7 +114,7 @@ export default function RankingScreen() {
                     }
                   >
                     <Text style={styles.rowPos}>{entry.pos}</Text>
-                    <Avatar initials={round.authorInitials} size={38} />
+                    <Avatar initials={round.authorInitials} photoURL={round.authorPhotoURL} size={38} />
                     <View style={styles.rowInfo}>
                       <Text style={[styles.rowName, isMe && { color: COLORS.lime }]} numberOfLines={1}>
                         {round.authorName}{isMe ? ' (vos)' : ''}

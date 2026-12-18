@@ -7,6 +7,7 @@ import {
   FlatList,
   StyleSheet,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -98,9 +99,13 @@ export default function GlobalSearchScreen() {
                         style={styles.row}
                         onPress={() => navigation.navigate('PerfilUsuario', { viewUser: { uid: u.uid, name: u.displayName, initials, bg: COLORS.lime, color: '#0f0f0f', handicap: u.handicap ?? undefined } })}
                       >
-                        <View style={[styles.avatar, { backgroundColor: COLORS.lime }]}>
-                          <Text style={[styles.avatarText, { color: '#0f0f0f' }]}>{initials}</Text>
-                        </View>
+                        {u.photoURL
+                          ? <Image source={{ uri: u.photoURL }} style={styles.avatar} />
+                          : (
+                            <View style={[styles.avatar, { backgroundColor: COLORS.lime }]}>
+                              <Text style={[styles.avatarText, { color: '#0f0f0f' }]}>{initials}</Text>
+                            </View>
+                          )}
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.rowName} numberOfLines={1}>{u.displayName}</Text>
                           <Text style={styles.rowSub} numberOfLines={1}>@{u.username}{u.handicap != null ? ` · HCP ${u.handicap}` : ''}</Text>

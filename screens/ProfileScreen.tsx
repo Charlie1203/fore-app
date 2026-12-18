@@ -303,7 +303,9 @@ export default function ProfileScreen() {
     : (userDoc?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const displayUser = viewUser
     ? {
-        name: viewUser.name,
+        // El nombre del perfil cargado es el actual; el que vino al navegar puede ser viejo.
+        name: viewUserDoc?.displayName ?? viewUser.name,
+        photoURL: viewUserDoc?.photoURL ?? null,
         initials,
         username: viewUserDoc ? '@' + viewUserDoc.username : '',
         club: viewUserDoc?.club ?? 'Sin club',
@@ -316,6 +318,7 @@ export default function ProfileScreen() {
       }
     : {
         name: userDoc?.displayName ?? '',
+        photoURL: userDoc?.photoURL ?? null,
         initials,
         username: '@' + (userDoc?.username ?? ''),
         club: userDoc?.club ?? 'Sin club',
@@ -473,8 +476,8 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           )}
           <View style={styles.header}>
-            {!viewUser && userDoc?.photoURL
-              ? <Image source={{ uri: userDoc.photoURL }} style={styles.avatarLarge} />
+            {displayUser.photoURL
+              ? <Image source={{ uri: displayUser.photoURL }} style={styles.avatarLarge} />
               : <View style={[styles.avatarLarge, { backgroundColor: displayUser.avatarBg }]}><Text style={[styles.avatarText, { color: displayUser.avatarColor }]}>{displayUser.initials}</Text></View>
             }
             <View style={styles.headerInfo}>
