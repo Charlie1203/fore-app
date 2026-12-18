@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Animated, PanResponder, View, type GestureResponderEvent } from 'react-native';
+import { Animated, Image, PanResponder, View, type GestureResponderEvent } from 'react-native';
 
 const MAX_SCALE = 4;
 const DOUBLE_TAP_ZOOM = 2.5;
@@ -18,6 +18,7 @@ function distancia(e: GestureResponderEvent): number {
  * - arrastrar con zoom: moverse por la foto
  * - doble toque: agrandar donde se tocó / volver
  * - sin zoom, deslizar a los costados: foto anterior / siguiente; hacia abajo: cerrar
+ * - un toque afuera de la foto: cerrar
  * Solo piezas de React Native (sin módulos nativos): anda en Expo Go y llega por actualización.
  */
 export default function ZoomableImage({ uri, width, height, onSwipe, onClose }: {
@@ -35,6 +36,9 @@ export default function ZoomableImage({ uri, width, height, onSwipe, onClose }: 
 	const base = useRef({ scale: 1, x: 0, y: 0, dist: 0, dedos: 0, dx: 0, dy: 0 });
 	const pellizco = useRef(false); // si en este gesto hubo dos dedos, no cuenta como deslizar
 	const ultimoToque = useRef(0);
+	const toqueSimple = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// Proporción de la foto (ancho/alto), para saber qué parte de la pantalla ocupa.
+	const proporcion = useRef<number | null>(null);
 	// Los callbacks cambian con cada render; el responder se crea una sola vez.
 	const props = useRef({ onSwipe, onClose, width, height });
 	props.current = { onSwipe, onClose, width, height };
@@ -43,7 +47,24 @@ export default function ZoomableImage({ uri, width, height, onSwipe, onClose }: 
 	useEffect(() => {
 		cur.current = { scale: 1, x: 0, y: 0 };
 		scale.setValue(1); tx.setValue(0); ty.setValue(0);
+		proporcion.current = null;
+		Image.getSize(uri, (w, h) => { if (h > 0) proporcion.current = w / h; }, () => {});
+		return () => { if (toqueSimple.current) clearTimeout(toqueSimple.current); };
 	}, [uri]);
+
+	// ¿El punto (en coordenadas de la pantalla de la foto) cae sobre la foto?
+	const tocaLaFoto = (px: number, py: number) => {
+		const { width: w, height: h } = props.current;
+		const r = proporcion.current;
+		if (!r) return true; // sin medidas todavía: no cerrar por las dudas
+		// resizeMode contain: entra entera, centrada.
+		const fotoW = w / h > r ? h * r : w;
+		const fotoH = w / h > r ? h : w / r;
+		const { scale: s, x, y } = cur.current;
+		const cx = w / 2 + x;
+		const cy = h / 2 + y;
+		return Math.abs(px - cx) <= (fotoW * s) / 2 && Math.abs(py - cy) <= (fotoH * s) / 2;
+	};
 
 	const limitar = (x: number, y: number, s: number) => {
 		const { width: w, height: h } = props.current;
@@ -119,11 +140,21 @@ export default function ZoomableImage({ uri, width, height, onSwipe, onClose }: 
 			const sinMover = Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8;
 			if (sinMover && !pellizco.current) {
 				const ahora = Date.now();
+				// pageX/pageY: la foto ocupa toda la pantalla, así que coinciden con sus coordenadas.
+				const { pageX, pageY } = e.nativeEvent;
 				if (ahora - ultimoToque.current < DOUBLE_TAP_MS) {
 					ultimoToque.current = 0;
-					dobleToque(e.nativeEvent.locationX, e.nativeEvent.locationY);
+					if (toqueSimple.current) { clearTimeout(toqueSimple.current); toqueSimple.current = null; }
+					dobleToque(pageX, pageY);
 				} else {
 					ultimoToque.current = ahora;
+					// Un toque solo afuera de la foto la cierra; se espera por si es un doble toque.
+					if (!tocaLaFoto(pageX, pageY)) {
+						toqueSimple.current = setTimeout(() => {
+							toqueSimple.current = null;
+							props.current.onClose?.();
+						}, DOUBLE_TAP_MS);
+					}
 				}
 				return;
 			}
