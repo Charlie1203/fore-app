@@ -22,10 +22,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#000000"
-      },
-      "permissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+      }
     },
     "plugins": [
       "expo-web-browser",
@@ -46,7 +43,8 @@
         "expo-image-picker",
         {
           "photosPermission": "Fore! necesita acceso a tus fotos para tu foto de perfil y las fotos de tus vueltas.",
-          "cameraPermission": "Fore! necesita la cámara para sacar fotos de tus vueltas."
+          "cameraPermission": "Fore! necesita la cámara para sacar fotos de tus vueltas.",
+          "microphonePermission": false
         }
       ]
     ],
