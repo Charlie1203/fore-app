@@ -7,19 +7,16 @@ import PagerView from 'react-native-pager-view';
 import Svg, { Circle, Path, Ellipse, Line, Polygon } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
-// TODO(migración torneos): la pestaña Torneos del grupo todavía lee Firestore.
-import { db } from '../firebase/config';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import {
   type Group, type GroupMember, type GroupPost, type GroupComment,
   getMyGroups, getClubGroups, getGroupMembers, joinGroup, removeMemberFromGroup, deleteGroup,
   getGroupPosts, createGroupPost, isGroupPostLiked, likeGroupPost, unlikeGroupPost,
   getGroupPostComments, addGroupPostComment,
 } from '../services/groups';
-import { estadoDeTorneo, joinTournament } from '../services/tournaments';
+import { type Tournament, estadoDeTorneo, joinTournament, getGroupTournaments } from '../services/tournaments';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import { listUsers } from '../services/profiles';
-import type { TournamentDoc, UserDoc } from '../firebase/types';
+import type { UserDoc } from '../firebase/types';
 import { formatFechaTorneo } from './TorneosScreen';
 import DismissKeyboard from '../components/DismissKeyboard';
 
@@ -473,7 +470,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   const [showComposer, setShowComposer] = useState(false);
   const [posts, setPosts] = useState<GroupPost[]>([]);
   const [members, setMembers] = useState<GroupMember[]>([]);
-  const [torneos, setTorneos] = useState<TournamentDoc[]>([]);
+  const [torneos, setTorneos] = useState<Tournament[]>([]);
   const [commentsPost, setCommentsPost] = useState<Post | null>(null);
   const [joining, setJoining] = useState(false);
   const [joiningTorneoId, setJoiningTorneoId] = useState<string | null>(null);
@@ -504,10 +501,11 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   };
 
   const onUnirseATorneo = async (torneoId: string) => {
-    if (!userDoc || joiningTorneoId) return;
+    if (!firebaseUser || joiningTorneoId) return;
     setJoiningTorneoId(torneoId);
     try {
-      await joinTournament(torneoId, userDoc);
+      await joinTournament(torneoId, firebaseUser.uid);
+      await cargarTorneos();
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al torneo. Probá de nuevo.');
     } finally {
@@ -529,14 +527,15 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
     catch (e) { console.error('No se pudieron cargar los miembros', e); }
   }, [group.id, group.type, isMember]);
 
-  // Se recarga al volver a la pantalla (por ejemplo, después de agregar miembros).
-  useFocusEffect(useCallback(() => { cargarPosts(); cargarMiembros(); }, [cargarPosts, cargarMiembros]));
-
-  useEffect(() => {
+  const cargarTorneos = useCallback(async () => {
     if (!isMember) { setTorneos([]); return; }
-    const q = query(collection(db, 'tournaments'), where('groupId', '==', group.id));
-    return onSnapshot(q, snap => setTorneos(snap.docs.map(d => ({ ...d.data(), id: d.id }) as TournamentDoc)));
+    try { setTorneos(await getGroupTournaments(group.id)); }
+    catch (e) { console.error('No se pudieron cargar los torneos del grupo', e); }
   }, [group.id, isMember]);
+
+  // Se recarga al volver a la pantalla (por ejemplo, después de agregar miembros o crear un torneo).
+  useFocusEffect(useCallback(() => { cargarPosts(); cargarMiembros(); cargarTorneos(); }, [cargarPosts, cargarMiembros, cargarTorneos]));
+
 
 
   const handleTabPress = (i: number) => {
@@ -707,7 +706,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
             {torneos.length === 0 ? (
               <Text style={styles.emptyTabText}>Todavía no hay torneos en este grupo.</Text>
             ) : torneos.map(t => {
-              const estado = estadoDeTorneo(t.roundDates, t.roundsWithScores, 0, t.finalizedManually);
+              const estado = estadoDeTorneo(t.roundDates, t.roundsWithScores, firebaseUser ? t.roundsPlayedBy[firebaseUser.uid] ?? 0 : 0, t.finalizedManually);
               const soyParticipante = !!firebaseUser && t.participantUids.includes(firebaseUser.uid);
               return (
                 <TouchableOpacity key={t.id} style={styles.torneoRow} onPress={() => navigation.navigate('TorneoDetail', { torneoId: t.id })}>

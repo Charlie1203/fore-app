@@ -1,14 +1,18 @@
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Dimensions, ActivityIndicator, Alert, Modal, Image } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useState, useRef, useEffect } from 'react';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useState, useRef, useEffect, useCallback, createContext, useContext } from 'react';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, doc, onSnapshot, query, orderBy } from 'firebase/firestore';
-import type { TournamentDoc, TournamentParticipantDoc, TournamentRoundScore } from '../firebase/types';
-import { estadoDeTorneo, joinTournament, removeParticipantFromTournament, deleteTournament, finalizeTournament } from '../services/tournaments';
+import {
+  type Tournament, type TournamentParticipant, type TournamentRoundScore,
+  getTournament, getParticipants, estadoDeTorneo, joinTournament, removeParticipantFromTournament, deleteTournament, finalizeTournament,
+} from '../services/tournaments';
+
+// Supabase no empuja cambios en vivo: después de salir, sacar a alguien o
+// finalizar, las partes del detalle piden recargar torneo + participantes.
+const RecargarTorneo = createContext<() => Promise<void>>(async () => {});
 import { formatFechaTorneo } from './TorneosScreen';
 import { Scorecard } from '../components/RoundCard';
 
@@ -61,7 +65,7 @@ function SettingsMenu({ visible, onClose, onEdit, onFinalize, onDelete, editLabe
 
 type TorneoSettingsMenu = { onEdit?: () => void; onFinalize?: () => void; onDelete: () => void; editLabel?: string; finalizeLabel?: string; deleteLabel: string };
 
-function DetailNav({ torneo, onBack, badge, settingsMenu, busy }: { torneo: TournamentDoc; onBack: () => void; badge: React.ReactNode; settingsMenu?: TorneoSettingsMenu; busy?: boolean }) {
+function DetailNav({ torneo, onBack, badge, settingsMenu, busy }: { torneo: Tournament; onBack: () => void; badge: React.ReactNode; settingsMenu?: TorneoSettingsMenu; busy?: boolean }) {
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
   const fecha = formatFechaTorneo(torneo.roundDates);
@@ -105,9 +109,10 @@ const MODALIDAD_INFO: Record<string, { icon: string; desc: string }> = {
   'Match Play': { icon: 'people-outline', desc: 'Competencia hoyo a hoyo contra otro jugador o equipo.' },
 };
 
-function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: TournamentDoc; participantes: TournamentParticipantDoc[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
+function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
+  const recargar = useContext(RecargarTorneo);
   const modalidadInfo = MODALIDAD_INFO[torneo.modality] ?? { icon: 'trophy-outline', desc: '' };
   const [removingUid, setRemovingUid] = useState<string | null>(null);
 
@@ -116,6 +121,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
     setRemovingUid(uid);
     try {
       await removeParticipantFromTournament(torneo.id, uid);
+      await recargar();
     } catch {
       Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
     } finally {
@@ -130,7 +136,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
     ]);
   };
 
-  const confirmarEliminar = (p: TournamentParticipantDoc) => {
+  const confirmarEliminar = (p: TournamentParticipant) => {
     Alert.alert('Eliminar del torneo', `¿Sacar a ${p.displayName} del torneo?`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Eliminar', style: 'destructive', onPress: () => quitarParticipante(p.uid) },
@@ -139,7 +145,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
 
   const totalRondas = torneo.roundDates.length || 1;
   const settingsMenu: TorneoSettingsMenu | undefined = isAdmin
-    ? { onEdit: () => navigation.navigate('CreateTorneo', { torneo }), onDelete, editLabel: 'Editar torneo', deleteLabel: 'Eliminar torneo' }
+    ? { onEdit: () => navigation.navigate('CreateTorneo', { torneo: { id: torneo.id, name: torneo.name, modality: torneo.modality, groupId: torneo.groupId, groupName: torneo.groupName, roundDates: torneo.roundDates } }), onDelete, editLabel: 'Editar torneo', deleteLabel: 'Eliminar torneo' }
     : isParticipante
       ? { onDelete: confirmarSalir, deleteLabel: 'Abandonar torneo' }
       : undefined;
@@ -260,7 +266,7 @@ function formatVsPar(vsPar: number): string {
  * pasar de una a otra con las flechas — abrís desde una ronda puntual o desde el
  * general y desde ahí vas viendo todas las que cargó. */
 function ScorecardModal({ participante, roundIndex, onClose, onChangeRoundIndex }: {
-  participante: TournamentParticipantDoc | null;
+  participante: TournamentParticipant | null;
   roundIndex: number | null;
   onClose: () => void;
   onChangeRoundIndex: (i: number) => void;
@@ -313,7 +319,7 @@ function ScorecardModal({ participante, roundIndex, onClose, onChangeRoundIndex 
  * consultar la colección rounds acá, que además chocaría con su regla de seguridad para
  * queries de lista. Quien todavía no cargó ninguna tarjeta aparece con "-", no con 0.
  * Tocar una fila abre su primera tarjeta cargada; desde ahí se navegan todas con las flechas. */
-function Leaderboard({ totalRondas, participantes, onAbrirTarjeta }: { totalRondas: number; participantes: TournamentParticipantDoc[]; onAbrirTarjeta: (p: TournamentParticipantDoc, roundIndex: number) => void }) {
+function Leaderboard({ totalRondas, participantes, onAbrirTarjeta }: { totalRondas: number; participantes: TournamentParticipant[]; onAbrirTarjeta: (p: TournamentParticipant, roundIndex: number) => void }) {
   if (participantes.length === 0) return <LeaderboardEmpty />;
 
   // ?? 0 por participantes creados antes de que existieran estos campos.
@@ -357,7 +363,7 @@ function Leaderboard({ totalRondas, participantes, onAbrirTarjeta }: { totalRond
 
 /** Clasificación de una ronda puntual: mismo criterio que Leaderboard pero mirando
  * solo roundScores[roundIndex] de cada participante, no el acumulado del torneo. */
-function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { roundIndex: number; participantes: TournamentParticipantDoc[]; onAbrirTarjeta: (p: TournamentParticipantDoc, roundIndex: number) => void }) {
+function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { roundIndex: number; participantes: TournamentParticipant[]; onAbrirTarjeta: (p: TournamentParticipant, roundIndex: number) => void }) {
   if (participantes.length === 0) return <LeaderboardEmpty />;
 
   const filas = participantes
@@ -392,15 +398,16 @@ function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { round
   );
 }
 
-function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: TournamentDoc; participantes: TournamentParticipantDoc[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
+function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
+  const recargar = useContext(RecargarTorneo);
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
   const [tab, setTab] = useState(0);
   const pagerRef = useRef<ScrollViewInstance>(null);
-  const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipantDoc; roundIndex: number } | null>(null);
-  const abrirTarjeta = (participante: TournamentParticipantDoc, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
+  const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipant; roundIndex: number } | null>(null);
+  const abrirTarjeta = (participante: TournamentParticipant, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
   const [leaving, setLeaving] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
 
@@ -423,6 +430,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
           setLeaving(true);
           try {
             await removeParticipantFromTournament(torneo.id, firebaseUser.uid);
+            await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
           } finally {
@@ -441,6 +449,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
           setFinalizing(true);
           try {
             await finalizeTournament(torneo.id);
+            await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos finalizar el torneo. Probá de nuevo.');
           } finally {
@@ -452,7 +461,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
   };
 
   const settingsMenu: TorneoSettingsMenu | undefined = isAdmin
-    ? { onEdit: () => navigation.navigate('CreateTorneo', { torneo }), onFinalize: confirmarFinalizar, onDelete, editLabel: 'Editar torneo', finalizeLabel: 'Finalizar torneo', deleteLabel: 'Eliminar torneo' }
+    ? { onEdit: () => navigation.navigate('CreateTorneo', { torneo: { id: torneo.id, name: torneo.name, modality: torneo.modality, groupId: torneo.groupId, groupName: torneo.groupName, roundDates: torneo.roundDates } }), onFinalize: confirmarFinalizar, onDelete, editLabel: 'Editar torneo', finalizeLabel: 'Finalizar torneo', deleteLabel: 'Eliminar torneo' }
     : isParticipante
       ? { onDelete: confirmarAbandonar, deleteLabel: 'Abandonar torneo' }
       : undefined;
@@ -507,15 +516,16 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
   );
 }
 
-function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipante, onDelete, deleting }: { torneo: TournamentDoc; participantes: TournamentParticipantDoc[]; isAdmin: boolean; isParticipante: boolean; onDelete: () => void; deleting: boolean }) {
+function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipante, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
+  const recargar = useContext(RecargarTorneo);
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
   const [tab, setTab] = useState(0);
   const pagerRef = useRef<ScrollViewInstance>(null);
-  const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipantDoc; roundIndex: number } | null>(null);
-  const abrirTarjeta = (participante: TournamentParticipantDoc, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
+  const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipant; roundIndex: number } | null>(null);
+  const abrirTarjeta = (participante: TournamentParticipant, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
   const [leaving, setLeaving] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
 
@@ -538,6 +548,7 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
           setLeaving(true);
           try {
             await removeParticipantFromTournament(torneo.id, firebaseUser.uid);
+            await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
           } finally {
@@ -556,6 +567,7 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
           setFinalizing(true);
           try {
             await finalizeTournament(torneo.id);
+            await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos finalizar el torneo. Probá de nuevo.');
           } finally {
@@ -626,26 +638,31 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
 export default function TorneoDetailScreen() {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { firebaseUser } = useAuth();
   const torneoId: string = route.params.torneoId;
 
-  const [torneo, setTorneo] = useState<TournamentDoc | null>(null);
-  const [participantes, setParticipantes] = useState<TournamentParticipantDoc[]>([]);
+  const [torneo, setTorneo] = useState<Tournament | null>(null);
+  const [participantes, setParticipantes] = useState<TournamentParticipant[]>([]);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    return onSnapshot(doc(db, 'tournaments', torneoId), snap => {
-      if (snap.exists()) setTorneo({ ...snap.data(), id: snap.id } as TournamentDoc);
+  const recargar = useCallback(async () => {
+    try {
+      const [t, ps] = await Promise.all([getTournament(torneoId), getParticipants(torneoId)]);
+      // Si dejó de poder verlo (por ejemplo, abandonó un torneo abierto), volvemos atrás.
+      if (!t) { navigation.goBack(); return; }
+      setTorneo(t);
+      setParticipantes(ps);
+    } catch (e) {
+      console.error('No se pudo cargar el torneo', e);
+    } finally {
       setLoading(false);
-    }, () => setLoading(false));
+    }
   }, [torneoId]);
 
-  useEffect(() => {
-    const q = query(collection(db, 'tournaments', torneoId, 'participants'), orderBy('joinedAt', 'asc'));
-    return onSnapshot(q, snap => setParticipantes(snap.docs.map(d => d.data() as TournamentParticipantDoc)));
-  }, [torneoId]);
+  // Se recarga al volver a la pantalla (después de editar o invitar jugadores).
+  useFocusEffect(useCallback(() => { recargar(); }, [recargar]));
 
   if (loading || !torneo) {
     return (
@@ -661,10 +678,11 @@ export default function TorneoDetailScreen() {
   const estado = estadoDeTorneo(torneo.roundDates, torneo.roundsWithScores, misRoundsPlayed, torneo.finalizedManually);
 
   const onJoin = async () => {
-    if (!userDoc || joining) return;
+    if (!firebaseUser || joining) return;
     setJoining(true);
     try {
-      await joinTournament(torneoId, userDoc);
+      await joinTournament(torneoId, firebaseUser.uid);
+      await recargar();
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al torneo. Probá de nuevo.');
     } finally {
@@ -690,9 +708,15 @@ export default function TorneoDetailScreen() {
     ]);
   };
 
-  if (estado === 'próximo') return <TorneoProximoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} joining={joining} onJoin={onJoin} onDelete={onDelete} deleting={deleting} />;
-  if (estado === 'en curso') return <TorneoEnCursoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} joining={joining} onJoin={onJoin} onDelete={onDelete} deleting={deleting} />;
-  return <TorneoFinalizadoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} onDelete={onDelete} deleting={deleting} />;
+  return (
+    <RecargarTorneo.Provider value={recargar}>
+      {estado === 'próximo'
+        ? <TorneoProximoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} joining={joining} onJoin={onJoin} onDelete={onDelete} deleting={deleting} />
+        : estado === 'en curso'
+          ? <TorneoEnCursoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} joining={joining} onJoin={onJoin} onDelete={onDelete} deleting={deleting} />
+          : <TorneoFinalizadoContent torneo={torneo} participantes={participantes} isAdmin={isAdmin} isParticipante={isParticipante} onDelete={onDelete} deleting={deleting} />}
+    </RecargarTorneo.Provider>
+  );
 }
 
 const styles = StyleSheet.create({

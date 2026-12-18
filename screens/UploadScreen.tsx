@@ -5,11 +5,9 @@ import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, doc, getDoc, query, where, onSnapshot } from 'firebase/firestore';
-import type { HoleResult, TournamentDoc, TournamentParticipantDoc } from '../firebase/types';
+import type { HoleResult } from '../firebase/types';
 import { createRound, getUserRounds } from '../services/rounds';
-import { linkRoundToTournaments, type TorneoRondaSeleccion } from '../services/tournaments';
+import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a',
@@ -258,29 +256,25 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   const [photos, setPhotos] = useState<string[]>([]);
   const [selecciones, setSelecciones] = useState<TorneoRondaSeleccion[]>([]);
   const [showTorneos, setShowTorneos] = useState(false);
-  const [torneosActivos, setTorneosActivos] = useState<TournamentDoc[]>([]);
+  const [torneosActivos, setTorneosActivos] = useState<Tournament[]>([]);
   const [expandedTorneoId, setExpandedTorneoId] = useState<string | null>(null);
   const [roundsLoadedByTorneo, setRoundsLoadedByTorneo] = useState<Record<string, number[]>>({});
   const [loadingRoundsFor, setLoadingRoundsFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
-    const q = query(collection(db, 'tournaments'), where('participantUids', 'array-contains', firebaseUser.uid));
-    return onSnapshot(q, snap => {
-      const torneos = snap.docs.map(d => ({ ...d.data(), id: d.id }) as TournamentDoc)
-        .filter(t => !t.finalizedManually); // el cierre por progreso propio es personal, no oculta el torneo para quien todavía tiene rondas por cargar
-      setTorneosActivos(torneos);
-    });
+    getMyTournaments(firebaseUser.uid)
+      // el cierre por progreso propio es personal, no oculta el torneo para quien todavía tiene rondas por cargar
+      .then(torneos => setTorneosActivos(torneos.filter(t => !t.finalizedManually)))
+      .catch(() => {});
   }, [firebaseUser?.uid]);
 
-  const toggleTorneoExpand = async (t: TournamentDoc) => {
+  const toggleTorneoExpand = async (t: Tournament) => {
     if (expandedTorneoId === t.id) { setExpandedTorneoId(null); return; }
     setExpandedTorneoId(t.id);
     if (!(t.id in roundsLoadedByTorneo) && firebaseUser) {
       setLoadingRoundsFor(t.id);
-      const snap = await getDoc(doc(db, 'tournaments', t.id, 'participants', firebaseUser.uid));
-      const data = snap.data() as TournamentParticipantDoc | undefined;
-      const cargadas = Object.keys(data?.roundScores ?? {}).map(Number);
+      const cargadas = await getMyLoadedRoundIndexes(t.id, firebaseUser.uid).catch(() => [] as number[]);
       setRoundsLoadedByTorneo(prev => ({ ...prev, [t.id]: cargadas }));
       setLoadingRoundsFor(null);
     }
@@ -509,7 +503,7 @@ export default function UploadScreen() {
 
       // El autor no se copia en la ronda (se trae con un join al mostrarla), y el
       // contador de rondas del perfil se calcula solo: no hay nada más que actualizar.
-      await createRound({
+      const roundId = await createRound({
         userId: firebaseUser.uid,
         courseName: course,
         clubName: club,
@@ -521,13 +515,8 @@ export default function UploadScreen() {
         caption: caption || null,
         visibility: shareOnFeed ? 'public' : 'private',
       });
-      // TODO(migración torneos): linkRoundToTournaments todavía escribe en Firestore.
-      if (selecciones.length > 0) {
-        await linkRoundToTournaments(selecciones, firebaseUser.uid, {
-          totalScore, totalPar, vsPar: totalScore - totalPar,
-          holes: holeResults, courseName: course, clubName: club,
-        });
-      }
+      // La tarjeta no se copia al torneo: se vincula la ronda real y el leaderboard la lee de ahí.
+      await linkRoundToTournaments(selecciones, firebaseUser.uid, roundId);
 
       reset();
       navigation.navigate('Inicio', shareOnFeed ? { showSuccess: Date.now() } : {});

@@ -1,13 +1,10 @@
 import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, doc, query, where, orderBy, limit, onSnapshot } from 'firebase/firestore';
-import type { TournamentDoc, TournamentParticipantDoc } from '../firebase/types';
-import { estadoDeTorneo, rondaActualDeTorneo, type TorneoEstado } from '../services/tournaments';
+import { type Tournament, getMyTournaments, getParticipantPreviews, estadoDeTorneo, rondaActualDeTorneo, type TorneoEstado } from '../services/tournaments';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a',
@@ -29,7 +26,7 @@ export function formatFechaTorneo(roundDates: (string | null)[]): string {
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
-function TorneoRow({ torneo, estado, misRoundsPlayed, onPress }: { torneo: TournamentDoc; estado: TorneoEstado; misRoundsPlayed: number; onPress: () => void }) {
+function TorneoRow({ torneo, estado, misRoundsPlayed, onPress }: { torneo: Tournament; estado: TorneoEstado; misRoundsPlayed: number; onPress: () => void }) {
   const dotColor = estado === 'en curso' ? COLORS.lime : COLORS.dim;
   const fecha = formatFechaTorneo(torneo.roundDates);
   return (
@@ -57,13 +54,10 @@ function ParticipantesAvatares({ torneoId, count }: { torneoId: string; count: n
   const [previos, setPrevios] = useState<{ uid: string; initials: string; photoURL: string | null }[]>([]);
 
   useEffect(() => {
-    const q = query(collection(db, 'tournaments', torneoId, 'participants'), orderBy('joinedAt', 'asc'), limit(4));
-    return onSnapshot(q, snap => setPrevios(snap.docs.map(d => ({
-      uid: d.id,
-      initials: (d.data() as any).initials ?? '?',
-      photoURL: (d.data() as any).photoURL ?? null,
-    }))));
-  }, [torneoId]);
+    let cancelled = false;
+    getParticipantPreviews(torneoId).then(list => { if (!cancelled) setPrevios(list); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [torneoId, count]);
 
   const extra = count - previos.length;
 
@@ -86,7 +80,7 @@ function ParticipantesAvatares({ torneoId, count }: { torneoId: string; count: n
   );
 }
 
-function TorneoFeaturedCard({ torneo, misRoundsPlayed, onPress }: { torneo: TournamentDoc; misRoundsPlayed: number; onPress: () => void }) {
+function TorneoFeaturedCard({ torneo, misRoundsPlayed, onPress }: { torneo: Tournament; misRoundsPlayed: number; onPress: () => void }) {
   const total = torneo.roundDates.length || 1;
   const actual = rondaActualDeTorneo(torneo.roundDates, misRoundsPlayed);
   const pct = Math.min(100, Math.round((actual / total) * 100));
@@ -129,7 +123,7 @@ function TorneoFeaturedCard({ torneo, misRoundsPlayed, onPress }: { torneo: Tour
   );
 }
 
-function TorneosEnCursoCarrusel({ torneos, misRoundsPlayed, onOpen }: { torneos: TournamentDoc[]; misRoundsPlayed: Record<string, number>; onOpen: (t: TournamentDoc) => void }) {
+function TorneosEnCursoCarrusel({ torneos, misRoundsPlayed, onOpen }: { torneos: Tournament[]; misRoundsPlayed: Record<string, number>; onOpen: (t: Tournament) => void }) {
   const [index, setIndex] = useState(0);
 
   const onScroll = (e: any) => {
@@ -168,40 +162,32 @@ function TorneosEnCursoCarrusel({ torneos, misRoundsPlayed, onOpen }: { torneos:
 export default function TorneosScreen() {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
-  const [torneos, setTorneos] = useState<TournamentDoc[]>([]);
-  const [misRoundsPlayed, setMisRoundsPlayed] = useState<Record<string, number>>({});
+  const [torneos, setTorneos] = useState<Tournament[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  // Se recarga cada vez que se vuelve a la pestaña (después de crear, unirse o cargar una tarjeta).
+  useFocusEffect(useCallback(() => {
     if (!firebaseUser) return;
-    const q = query(collection(db, 'tournaments'), where('participantUids', 'array-contains', firebaseUser.uid));
-    return onSnapshot(q, snap => {
-      setTorneos(snap.docs.map(d => ({ ...d.data(), id: d.id }) as TournamentDoc));
-      setLoading(false);
-    }, () => setLoading(false));
-  }, [firebaseUser?.uid]);
+    let cancelled = false;
+    getMyTournaments(firebaseUser.uid)
+      .then(list => { if (!cancelled) setTorneos(list); })
+      .catch(e => console.error('No se pudieron cargar los torneos', e))
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [firebaseUser?.uid]));
 
-  // "Finalizado" es personal (ver estadoDeTorneo), así que necesitamos mi propio
-  // roundsPlayed en cada torneo — un listener liviano por torneo, no una query.
-  const torneoIds = torneos.map(t => t.id).join(',');
-  useEffect(() => {
-    if (!firebaseUser || torneos.length === 0) return;
-    const unsubs = torneos.map(t =>
-      onSnapshot(doc(db, 'tournaments', t.id, 'participants', firebaseUser.uid), snap => {
-        const rp = (snap.data() as TournamentParticipantDoc | undefined)?.roundsPlayed ?? 0;
-        setMisRoundsPlayed(prev => (prev[t.id] === rp ? prev : { ...prev, [t.id]: rp }));
-      })
-    );
-    return () => unsubs.forEach(u => u());
-  }, [torneoIds, firebaseUser?.uid]);
+  // "Finalizado" es personal (ver estadoDeTorneo): cuántas rondas cargué yo en cada torneo.
+  const misRoundsPlayed: Record<string, number> = Object.fromEntries(
+    torneos.map(t => [t.id, firebaseUser ? t.roundsPlayedBy[firebaseUser.uid] ?? 0 : 0])
+  );
 
-  const estadoPara = (t: TournamentDoc) => estadoDeTorneo(t.roundDates, t.roundsWithScores, misRoundsPlayed[t.id] ?? 0, t.finalizedManually);
+  const estadoPara = (t: Tournament) => estadoDeTorneo(t.roundDates, t.roundsWithScores, misRoundsPlayed[t.id] ?? 0, t.finalizedManually);
 
   const proximos = torneos.filter(t => estadoPara(t) === 'próximo');
   const enCurso = torneos.filter(t => estadoPara(t) === 'en curso');
   const finalizados = torneos.filter(t => estadoPara(t) === 'finalizado');
 
-  const abrir = (torneo: TournamentDoc) => navigation.navigate('TorneoDetail', { torneoId: torneo.id });
+  const abrir = (torneo: Tournament) => navigation.navigate('TorneoDetail', { torneoId: torneo.id });
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>

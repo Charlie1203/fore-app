@@ -415,11 +415,16 @@ create policy "follows_insert" on public.follows for insert to authenticated wit
 create policy "follows_delete" on public.follows for delete to authenticated using (follower_id = auth.uid());
 
 -- Rondas: públicas para todos; 'friends' = gente que te sigue; 'private' = solo vos.
+-- Excepción: una ronda vinculada a un torneo la ven quienes ven ese torneo, para
+-- que aparezca en el leaderboard aunque sea privada (migración 002).
 create policy "rounds_select" on public.rounds for select to authenticated using (
 	user_id = auth.uid()
 	or visibility = 'public'
 	or (visibility = 'friends' and exists (
 		select 1 from follows f where f.follower_id = auth.uid() and f.following_id = rounds.user_id))
+	or exists (
+		select 1 from tournament_rounds tr
+		where tr.round_id = rounds.id and public.can_see_tournament(tr.tournament_id))
 );
 create policy "rounds_insert" on public.rounds for insert to authenticated with check (user_id = auth.uid());
 create policy "rounds_update" on public.rounds for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

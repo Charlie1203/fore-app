@@ -5,10 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, query, where, onSnapshot, updateDoc, doc } from 'firebase/firestore';
-import type { GroupDoc, TournamentDoc, TournamentModality } from '../firebase/types';
-import { createTournament } from '../services/tournaments';
+import type { TournamentModality } from '../firebase/types';
+import { type Tournament, createTournament, updateTournament, parseLocalDate } from '../services/tournaments';
+import { type Group, getMyGroups } from '../services/groups';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#222', border2: '#2a2a2a',
@@ -76,18 +75,17 @@ function PickerPopup({ visible, title, onClose, children }: { visible: boolean; 
 export default function CreateTorneoScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { firebaseUser } = useAuth();
   const grupoFijoId: string | null = route.params?.grupoFijoId ?? null;
   const grupoFijoNombre: string | null = route.params?.grupoFijoNombre ?? null;
-  const editing: TournamentDoc | null = route.params?.torneo ?? null;
+  const editing: Pick<Tournament, 'id' | 'name' | 'modality' | 'groupId' | 'groupName' | 'roundDates'> | null = route.params?.torneo ?? null;
   const grupoLocked = !!grupoFijoId || !!editing;
   const modalidadLocked = !!editing;
 
-  const [misGrupos, setMisGrupos] = useState<GroupDoc[]>([]);
+  const [misGrupos, setMisGrupos] = useState<Group[]>([]);
   useEffect(() => {
     if (!firebaseUser) return;
-    const q = query(collection(db, 'groups'), where('memberUids', 'array-contains', firebaseUser.uid));
-    return onSnapshot(q, snap => setMisGrupos(snap.docs.map(d => ({ ...d.data(), id: d.id }) as GroupDoc)));
+    getMyGroups(firebaseUser.uid).then(setMisGrupos).catch(() => {});
   }, [firebaseUser?.uid]);
 
   const [nombre, setNombre] = useState(editing?.name ?? '');
@@ -96,7 +94,7 @@ export default function CreateTorneoScreen() {
   const [grupoNombre, setGrupoNombre] = useState<string | null>(editing ? editing.groupName : grupoFijoNombre);
   const [grupoOpen, setGrupoOpen] = useState(false);
   const [fechas, setFechas] = useState<(Date | null)[]>(
-    editing && editing.roundDates.length > 0 ? editing.roundDates.map(d => d ? new Date(d) : null) : [null]
+    editing && editing.roundDates.length > 0 ? editing.roundDates.map(d => d ? parseLocalDate(d) : null) : [null]
   );
   const [pickerIdx, setPickerIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -112,15 +110,12 @@ export default function CreateTorneoScreen() {
     d ? d.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: 'short' }) : 'A definir';
 
   const onSubmit = async () => {
-    if (!canCreate || !userDoc) return;
+    if (!canCreate || !firebaseUser) return;
     setSaving(true);
     const isoFechas = fechas.map(f => f ? toIsoDate(f) : null);
     try {
       if (editing) {
-        await updateDoc(doc(db, 'tournaments', editing.id), {
-          name: nombre.trim(),
-          roundDates: isoFechas,
-        });
+        await updateTournament(editing.id, { name: nombre.trim(), roundDates: isoFechas });
         navigation.replace('TorneoCreado', { nombreTorneo: nombre.trim(), kind: 'editado' });
         return;
       }
@@ -129,9 +124,8 @@ export default function CreateTorneoScreen() {
         name: nombre.trim(),
         modality: modalidad as TournamentModality,
         groupId: grupoId,
-        groupName: grupoNombre,
         roundDates: isoFechas,
-      }, userDoc);
+      }, firebaseUser.uid);
 
       if (grupoId) {
         // Torneo de grupo: no se suma a nadie automáticamente. Aparece en la pestaña

@@ -31,7 +31,7 @@ function Avatar({ initials, photoURL, size = 42 }: { initials: string; photoURL?
 export default function InvitarJugadoresScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { firebaseUser } = useAuth();
   const torneoId: string = route.params.torneoId;
   const nombreTorneo: string = route.params?.nombreTorneo ?? 'tu torneo';
   // standalone = se abrió desde el detalle de un torneo ya creado, no desde el flujo de creación.
@@ -58,7 +58,7 @@ export default function InvitarJugadoresScreen() {
   );
 
   const finalizar = async () => {
-    if (saving || !userDoc) return;
+    if (saving) return;
     if (seleccionados.length === 0) {
       standalone ? navigation.goBack() : navigation.replace('TorneoCreado', { nombreTorneo, kind: 'creado' });
       return;
@@ -66,9 +66,8 @@ export default function InvitarJugadoresScreen() {
     setSaving(true);
     try {
       const elegidos = usuarios.filter(u => seleccionados.includes(u.uid));
-      await Promise.all(elegidos.map(u =>
-        addParticipantToTournament(torneoId, nombreTorneo, { uid: u.uid, displayName: u.displayName, handicap: u.handicap, photoURL: u.photoURL }, userDoc.displayName)
-      ));
+      // La notificación "te invitó al torneo" la crea un trigger en la base.
+      await Promise.all(elegidos.map(u => addParticipantToTournament(torneoId, u.uid)));
       if (standalone) {
         navigation.replace('TorneoCreado', { nombreTorneo, kind: 'invitados', invitados: seleccionados.length });
       } else {

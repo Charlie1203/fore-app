@@ -1,123 +1,229 @@
-import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, serverTimestamp, arrayUnion, arrayRemove, increment } from 'firebase/firestore';
-import { db } from '../firebase/config';
-import type { TournamentModality, UserDoc, HoleResult } from '../firebase/types';
+import { supabase } from '../supabase/client';
+import { initialsOf } from './rounds';
+import type { HoleResult, TournamentModality } from '../firebase/types';
 
-function initialsOf(name: string): string {
-	return name.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+// Nada copiado: participantes traen su perfil por join, y las tarjetas del
+// leaderboard son las rondas reales vinculadas en tournament_rounds. Cantidad
+// de participantes, rondas jugadas y vsPar total se calculan al leer.
+
+export interface Tournament {
+	id: string;
+	name: string;
+	modality: TournamentModality;
+	groupId: string | null; // null = torneo abierto
+	groupName: string | null;
+	createdBy: string;
+	createdByName: string;
+	roundDates: (string | null)[]; // ISO yyyy-mm-dd, null = "a definir"
+	participantUids: string[];
+	participantsCount: number;
+	roundsWithScores: number[]; // índices de ronda con al menos una tarjeta de algún participante
+	roundsPlayedBy: Record<string, number>; // uid → rondas cargadas ("finalizado" es personal, ver estadoDeTorneo)
+	finalizedManually: boolean;
+	createdAt: Date;
 }
 
-/** Crea un torneo y deja al creador como primer participante. Devuelve el id del torneo. */
+export interface TournamentRoundScore {
+	roundIndex: number; // 0-based, posición dentro de roundDates
+	roundId: string;
+	totalScore: number;
+	totalPar: number;
+	vsPar: number;
+	holes: HoleResult[];
+	courseName: string;
+	clubName: string;
+	date: Date;
+}
+
+export interface TournamentParticipant {
+	uid: string;
+	displayName: string;
+	initials: string;
+	photoURL: string | null;
+	handicap: number | null;
+	roundsPlayed: number;
+	vsParTotal: number; // la clasificación se ordena por esto
+	roundScores: Record<string, TournamentRoundScore>; // clave = roundIndex como string
+	joinedAt: Date;
+}
+
+// tournaments tiene dos caminos a profiles (creador y participantes): se nombra el del creador.
+const TOURNAMENT_SELECT = '*, group:groups(name), creator:profiles!tournaments_created_by_fkey(display_name), tournament_participants(user_id, tournament_rounds(round_index))';
+
+function toTournament(row: any): Tournament {
+	const participants: any[] = row.tournament_participants ?? [];
+	const indices = new Set<number>();
+	const roundsPlayedBy: Record<string, number> = {};
+	participants.forEach(p => {
+		const trs: any[] = p.tournament_rounds ?? [];
+		roundsPlayedBy[p.user_id] = trs.length;
+		trs.forEach(tr => indices.add(tr.round_index));
+	});
+	return {
+		id: row.id,
+		name: row.name,
+		modality: row.modality,
+		groupId: row.group_id,
+		groupName: row.group?.name ?? null,
+		createdBy: row.created_by,
+		createdByName: row.creator?.display_name ?? '',
+		roundDates: row.round_dates ?? [],
+		participantUids: participants.map(p => p.user_id),
+		participantsCount: participants.length,
+		roundsWithScores: [...indices].sort((a, b) => a - b),
+		roundsPlayedBy,
+		finalizedManually: row.finalized_manually,
+		createdAt: new Date(row.created_at),
+	};
+}
+
+export async function getTournament(tournamentId: string): Promise<Tournament | null> {
+	const { data, error } = await supabase.from('tournaments').select(TOURNAMENT_SELECT).eq('id', tournamentId).maybeSingle();
+	if (error) throw error;
+	return data ? toTournament(data) : null;
+}
+
+/** Torneos donde el usuario es participante. */
+export async function getMyTournaments(userId: string): Promise<Tournament[]> {
+	const { data, error } = await supabase
+		.from('tournament_participants')
+		.select(`tournament:tournaments(${TOURNAMENT_SELECT})`)
+		.eq('user_id', userId);
+	if (error) throw error;
+	return data.map((row: any) => row.tournament).filter(Boolean).map(toTournament);
+}
+
+export async function getGroupTournaments(groupId: string): Promise<Tournament[]> {
+	const { data, error } = await supabase
+		.from('tournaments')
+		.select(TOURNAMENT_SELECT)
+		.eq('group_id', groupId)
+		.order('created_at', { ascending: false });
+	if (error) throw error;
+	return data.map(toTournament);
+}
+
+// 'yyyy-mm-dd' → Date local (new Date('2026-12-20') lo toma como UTC y en Argentina da el día anterior).
+export function parseLocalDate(isoDate: string): Date {
+	const [y, m, d] = isoDate.split('-').map(Number);
+	return new Date(y, m - 1, d);
+}
+
+/** Primeros participantes (para la fila de avatares de las tarjetas de torneo). */
+export async function getParticipantPreviews(tournamentId: string, max = 4): Promise<{ uid: string; initials: string; photoURL: string | null }[]> {
+	const { data, error } = await supabase
+		.from('tournament_participants')
+		.select('user_id, profile:profiles(display_name, photo_url)')
+		.eq('tournament_id', tournamentId)
+		.order('joined_at')
+		.limit(max);
+	if (error) throw error;
+	return data.map((row: any) => ({
+		uid: row.user_id,
+		initials: initialsOf(row.profile?.display_name ?? '?'),
+		photoURL: row.profile?.photo_url ?? null,
+	}));
+}
+
+/** Participantes con su perfil actual y sus tarjetas vinculadas, en orden de inscripción. */
+export async function getParticipants(tournamentId: string): Promise<TournamentParticipant[]> {
+	const { data, error } = await supabase
+		.from('tournament_participants')
+		.select('user_id, joined_at, profile:profiles(display_name, photo_url, handicap), tournament_rounds(round_index, round:rounds(id, total_score, total_par, vs_par, holes, course_name, club_name, played_on))')
+		.eq('tournament_id', tournamentId)
+		.order('joined_at');
+	if (error) throw error;
+	return data.map((row: any) => {
+		const name: string = row.profile?.display_name ?? 'Jugador';
+		const roundScores: Record<string, TournamentRoundScore> = {};
+		for (const tr of row.tournament_rounds ?? []) {
+			const r = tr.round;
+			if (!r) continue; // no debería pasar: la ronda vinculada es visible para los participantes
+			roundScores[String(tr.round_index)] = {
+				roundIndex: tr.round_index,
+				roundId: r.id,
+				totalScore: r.total_score,
+				totalPar: r.total_par,
+				vsPar: r.vs_par,
+				holes: r.holes,
+				courseName: r.course_name,
+				clubName: r.club_name,
+				date: parseLocalDate(r.played_on),
+			};
+		}
+		const scores = Object.values(roundScores);
+		return {
+			uid: row.user_id,
+			displayName: name,
+			initials: initialsOf(name),
+			photoURL: row.profile?.photo_url ?? null,
+			handicap: row.profile?.handicap ?? null,
+			roundsPlayed: scores.length,
+			vsParTotal: scores.reduce((a, s) => a + s.vsPar, 0),
+			roundScores,
+			joinedAt: new Date(row.joined_at),
+		};
+	});
+}
+
+/** Crea un torneo. El trigger add_tournament_creator deja al creador como participante. */
 export async function createTournament(params: {
 	name: string;
 	modality: TournamentModality;
 	groupId: string | null;
-	groupName: string | null;
 	roundDates: (string | null)[];
-}, user: UserDoc): Promise<string> {
-	const ref = doc(collection(db, 'tournaments'));
-	await setDoc(ref, {
-		id: ref.id,
-		name: params.name,
-		modality: params.modality,
-		groupId: params.groupId,
-		groupName: params.groupName,
-		createdBy: user.uid,
-		createdByName: user.displayName,
-		roundDates: params.roundDates,
-		participantUids: [user.uid],
-		participantsCount: 1,
-		roundsWithScores: [],
-		finalizedManually: false,
-		createdAt: serverTimestamp(),
-	});
-	await setDoc(doc(db, 'tournaments', ref.id, 'participants', user.uid), {
-		uid: user.uid,
-		displayName: user.displayName,
-		initials: initialsOf(user.displayName),
-		photoURL: user.photoURL ?? null,
-		handicap: user.handicap ?? null,
-		roundsPlayed: 0,
-		vsParTotal: 0,
-		roundScores: {},
-		joinedAt: serverTimestamp(),
-	});
-	return ref.id;
+}, userId: string): Promise<string> {
+	const { data, error } = await supabase
+		.from('tournaments')
+		.insert({
+			name: params.name,
+			modality: params.modality,
+			group_id: params.groupId,
+			created_by: userId,
+			round_dates: params.roundDates,
+		})
+		.select('id')
+		.single();
+	if (error) throw error;
+	return data.id;
 }
 
-/** El propio jugador se une a un torneo (por ejemplo, desde la pestaña Torneos de un grupo). */
-export async function joinTournament(tournamentId: string, user: UserDoc): Promise<void> {
-	await setDoc(doc(db, 'tournaments', tournamentId, 'participants', user.uid), {
-		uid: user.uid,
-		displayName: user.displayName,
-		initials: initialsOf(user.displayName),
-		photoURL: user.photoURL ?? null,
-		handicap: user.handicap ?? null,
-		roundsPlayed: 0,
-		vsParTotal: 0,
-		roundScores: {},
-		joinedAt: serverTimestamp(),
-	});
-	await updateDoc(doc(db, 'tournaments', tournamentId), {
-		participantUids: arrayUnion(user.uid),
-		participantsCount: increment(1),
-	});
+export async function updateTournament(tournamentId: string, patch: { name: string; roundDates: (string | null)[] }): Promise<void> {
+	const { error } = await supabase
+		.from('tournaments')
+		.update({ name: patch.name, round_dates: patch.roundDates })
+		.eq('id', tournamentId);
+	if (error) throw error;
 }
 
-/** Suma un participante al torneo y le deja una notificación. */
-export async function addParticipantToTournament(
-	tournamentId: string,
-	tournamentName: string,
-	participant: Pick<UserDoc, 'uid' | 'displayName' | 'handicap' | 'photoURL'>,
-	addedByName: string,
-): Promise<void> {
-	await setDoc(doc(db, 'tournaments', tournamentId, 'participants', participant.uid), {
-		uid: participant.uid,
-		displayName: participant.displayName,
-		initials: initialsOf(participant.displayName),
-		photoURL: participant.photoURL ?? null,
-		handicap: participant.handicap ?? null,
-		roundsPlayed: 0,
-		vsParTotal: 0,
-		roundScores: {},
-		joinedAt: serverTimestamp(),
-	});
-	await updateDoc(doc(db, 'tournaments', tournamentId), {
-		participantUids: arrayUnion(participant.uid),
-		participantsCount: increment(1),
-	});
-	const notifRef = doc(collection(db, 'users', participant.uid, 'notifications'));
-	await setDoc(notifRef, {
-		id: notifRef.id,
-		type: 'tournament_added',
-		icon: 'trophy-outline',
-		text: `${addedByName} te invitó al torneo ${tournamentName}`,
-		read: false,
-		createdAt: serverTimestamp(),
-	});
+/** El propio jugador se une (por ejemplo, desde la pestaña Torneos de un grupo). */
+export async function joinTournament(tournamentId: string, userId: string): Promise<void> {
+	const { error } = await supabase.from('tournament_participants').insert({ tournament_id: tournamentId, user_id: userId });
+	if (error && error.code !== '23505') throw error;
 }
 
-/** Saca a un participante del torneo. Lo usan tanto "salir del torneo" (uno mismo) como el admin al eliminar a otro. */
-export async function removeParticipantFromTournament(tournamentId: string, uid: string): Promise<void> {
-	await deleteDoc(doc(db, 'tournaments', tournamentId, 'participants', uid));
-	await updateDoc(doc(db, 'tournaments', tournamentId), {
-		participantUids: arrayRemove(uid),
-		participantsCount: increment(-1),
-	});
+/** El creador suma a otro jugador. El trigger notify_tournament_added le deja la notificación. */
+export async function addParticipantToTournament(tournamentId: string, userId: string): Promise<void> {
+	const { error } = await supabase.from('tournament_participants').insert({ tournament_id: tournamentId, user_id: userId });
+	if (error && error.code !== '23505') throw error;
 }
 
-/** El creador elimina el torneo. Borra primero a los participantes: la regla de esa
- * subcolección lee el doc del torneo para validar al admin, así que tiene que borrarse último. */
+/** Lo usan tanto "salir del torneo" (uno mismo) como el admin al sacar a otro. Sus tarjetas vinculadas se desvinculan solas. */
+export async function removeParticipantFromTournament(tournamentId: string, userId: string): Promise<void> {
+	const { error } = await supabase.from('tournament_participants').delete().eq('tournament_id', tournamentId).eq('user_id', userId);
+	if (error) throw error;
+}
+
+/** El creador elimina el torneo. Participantes y vínculos se borran solos (on delete cascade); las rondas no. */
 export async function deleteTournament(tournamentId: string): Promise<void> {
-	const participantsSnap = await getDocs(collection(db, 'tournaments', tournamentId, 'participants'));
-	await Promise.all(participantsSnap.docs.map(d => deleteDoc(d.ref)));
-	await deleteDoc(doc(db, 'tournaments', tournamentId));
+	const { error } = await supabase.from('tournaments').delete().eq('id', tournamentId);
+	if (error) throw error;
 }
 
-/** El admin cierra el torneo a mano: queda "finalizado" para todos los participantes,
- * hayan cargado sus rondas o no. Es la única forma de finalizar un torneo aparte de que
- * cada jugador cargue todas las suyas (ver estadoDeTorneo). */
+/** El admin cierra el torneo a mano: queda "finalizado" para todos, hayan cargado sus rondas o no. */
 export async function finalizeTournament(tournamentId: string): Promise<void> {
-	await updateDoc(doc(db, 'tournaments', tournamentId), { finalizedManually: true });
+	const { error } = await supabase.from('tournaments').update({ finalized_manually: true }).eq('id', tournamentId);
+	if (error) throw error;
 }
 
 export interface TorneoRondaSeleccion {
@@ -125,30 +231,27 @@ export interface TorneoRondaSeleccion {
 	roundIndex: number; // 0-based, posición dentro de roundDates
 }
 
-export interface TorneoScorecard {
-	totalScore: number;
-	totalPar: number;
-	vsPar: number;
-	holes: HoleResult[];
-	courseName: string;
-	clubName: string;
+/** Índices de ronda que el usuario ya cargó en un torneo (para no ofrecer cargarlas de nuevo). */
+export async function getMyLoadedRoundIndexes(tournamentId: string, userId: string): Promise<number[]> {
+	const { data, error } = await supabase
+		.from('tournament_rounds')
+		.select('round_index')
+		.eq('tournament_id', tournamentId)
+		.eq('user_id', userId);
+	if (error) throw error;
+	return data.map(r => r.round_index as number);
 }
 
-/** Se llama al publicar una vuelta vinculada a una o más rondas de torneo: agrega el
- * índice de ronda a roundsWithScores del torneo (señal que usa estadoDeTorneo — cuenta
- * rondas *distintas* con algún dato, no cuántas veces se cargó algo) y suma al
- * roundsPlayed/vsParTotal del propio participante, guardando además una copia liviana
- * de la tarjeta en roundScores[roundIndex] — así se puede armar la clasificación por
- * ronda y mostrar el detalle de cada tarjeta sin leer la colección rounds desde el torneo. */
-export async function linkRoundToTournaments(selecciones: TorneoRondaSeleccion[], uid: string, scorecard: TorneoScorecard): Promise<void> {
-	await Promise.all(selecciones.map(({ tournamentId, roundIndex }) => Promise.all([
-		updateDoc(doc(db, 'tournaments', tournamentId), { roundsWithScores: arrayUnion(roundIndex) }),
-		updateDoc(doc(db, 'tournaments', tournamentId, 'participants', uid), {
-			roundsPlayed: increment(1),
-			vsParTotal: increment(scorecard.vsPar),
-			[`roundScores.${roundIndex}`]: { roundIndex, ...scorecard, date: serverTimestamp() },
-		}),
-	])));
+/** Vincula una ronda recién publicada a una o más rondas de torneo. */
+export async function linkRoundToTournaments(selecciones: TorneoRondaSeleccion[], userId: string, roundId: string): Promise<void> {
+	if (selecciones.length === 0) return;
+	const { error } = await supabase.from('tournament_rounds').insert(selecciones.map(s => ({
+		tournament_id: s.tournamentId,
+		user_id: userId,
+		round_index: s.roundIndex,
+		round_id: roundId,
+	})));
+	if (error) throw error;
 }
 
 export type TorneoEstado = 'próximo' | 'en curso' | 'finalizado';
@@ -166,7 +269,7 @@ export function estadoDeTorneo(roundDates: (string | null)[], roundsWithScores: 
 	if (total > 0 && misRoundsPlayed >= total) return 'finalizado';
 
 	const empezoPorCarga = roundsWithScores.length > 0;
-	const fechas = roundDates.filter((d): d is string => !!d).map(d => new Date(d)).sort((a, b) => a.getTime() - b.getTime());
+	const fechas = roundDates.filter((d): d is string => !!d).map(parseLocalDate).sort((a, b) => a.getTime() - b.getTime());
 	if (fechas.length === 0) return empezoPorCarga ? 'en curso' : 'próximo';
 
 	const hoy = new Date();
