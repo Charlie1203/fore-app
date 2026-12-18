@@ -1,20 +1,25 @@
 ﻿import { View, Text, ScrollView, StyleSheet, TouchableOpacity, TextInput, Animated, Dimensions, Image, Modal, KeyboardAvoidingView, Platform, Keyboard, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useState, useRef, useEffect } from 'react';
-import { useNavigation } from '@react-navigation/native';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import PagerView from 'react-native-pager-view';
 import Svg, { Circle, Path, Ellipse, Line, Polygon } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
-import { db, storage } from '../firebase/config';
-import { collection, query, where, orderBy, onSnapshot, doc, getDoc, setDoc, deleteDoc, addDoc, updateDoc, serverTimestamp, getDocs, limit, increment } from 'firebase/firestore';
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { joinGroup, removeMemberFromGroup, deleteGroup } from '../services/groups';
+// TODO(migración torneos): la pestaña Torneos del grupo todavía lee Firestore.
+import { db } from '../firebase/config';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import {
+  type Group, type GroupMember, type GroupPost, type GroupComment,
+  getMyGroups, getClubGroups, getGroupMembers, joinGroup, removeMemberFromGroup, deleteGroup,
+  getGroupPosts, createGroupPost, isGroupPostLiked, likeGroupPost, unlikeGroupPost,
+  getGroupPostComments, addGroupPostComment,
+} from '../services/groups';
 import { estadoDeTorneo, joinTournament } from '../services/tournaments';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import { listUsers } from '../services/profiles';
-import type { CommentDoc, GroupDoc, GroupMemberDoc, GroupPostDoc, TournamentDoc, UserDoc } from '../firebase/types';
+import type { TournamentDoc, UserDoc } from '../firebase/types';
 import { formatFechaTorneo } from './TorneosScreen';
 import DismissKeyboard from '../components/DismissKeyboard';
 
@@ -65,19 +70,18 @@ const GROUP_PALETTE = [
   { bg: '#2a2a1a', color: '#e0c03a' },
 ];
 
-function groupVisual(g: GroupDoc) {
+function groupVisual(g: Group) {
   const initials = g.name.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
   const hash = g.id.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   return { initials, ...GROUP_PALETTE[hash % GROUP_PALETTE.length] };
 }
 
-function formatTs(ts: any): string {
-  if (!ts?.toDate) return 'ahora';
-  const mins = (Date.now() - ts.toDate().getTime()) / 60000;
+function formatTs(d: Date): string {
+  const mins = (Date.now() - d.getTime()) / 60000;
   if (mins < 60) return `hace ${Math.max(1, Math.round(mins))} min`;
   if (mins < 60 * 24) return `hace ${Math.round(mins / 60)} h`;
   if (mins < 60 * 24 * 7) return `hace ${Math.round(mins / (60 * 24))} d`;
-  return ts.toDate().toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+  return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
 
 type PostType = 'texto' | 'fotos' | 'sistema';
@@ -118,13 +122,13 @@ function Avatar({ initials, photoURL, bg, color, size = 42 }: { initials: string
 
 // ─── Comments Sheet ───────────────────────────────────────────────────────────
 
-function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: boolean; onClose: () => void; count: number; groupId: string; postId: string }) {
+function CommentsSheet({ visible, onClose, count, postId, onCommentAdded }: { visible: boolean; onClose: () => void; count: number; postId: string; onCommentAdded: () => void }) {
   const navigation = useNavigation<any>();
   const { firebaseUser, userDoc } = useAuth();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState('');
   const [kbHeight, setKbHeight] = useState(0);
-  const [comments, setComments] = useState<CommentDoc[]>([]);
+  const [comments, setComments] = useState<GroupComment[]>([]);
   const [sending, setSending] = useState(false);
 
   const myInitials = (userDoc?.displayName ?? '??').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
@@ -139,11 +143,12 @@ function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: 
 
   useEffect(() => {
     if (!visible) return;
-    const q = query(collection(db, 'groups', groupId, 'posts', postId, 'comments'), orderBy('createdAt', 'asc'));
-    return onSnapshot(q, snap => setComments(snap.docs.map(d => ({ ...d.data(), id: d.id }) as CommentDoc)));
-  }, [visible, groupId, postId]);
+    let cancelled = false;
+    getGroupPostComments(postId).then(list => { if (!cancelled) setComments(list); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [visible, postId]);
 
-  const abrirPerfil = (c: CommentDoc) =>
+  const abrirPerfil = (c: GroupComment) =>
     navigation.navigate('PerfilUsuario', { viewUser: { uid: c.authorId, name: c.authorName, initials: c.authorInitials, bg: COLORS.lime, color: '#0f0f0f' } });
 
   const enviar = async () => {
@@ -152,18 +157,9 @@ function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: 
     setSending(true);
     setText('');
     try {
-      const authorName = userDoc?.displayName ?? 'Vos';
-      const authorInitials = authorName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-      await addDoc(collection(db, 'groups', groupId, 'posts', postId, 'comments'), {
-        authorId: firebaseUser.uid,
-        authorName,
-        authorInitials,
-        authorAvatarColor: '#0f0f0f',
-        authorPhotoURL: userDoc?.photoURL ?? null,
-        text: value,
-        createdAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'groups', groupId, 'posts', postId), { commentsCount: increment(1) });
+      await addGroupPostComment(postId, firebaseUser.uid, value);
+      setComments(await getGroupPostComments(postId));
+      onCommentAdded();
     } catch {
       setText(value);
     } finally {
@@ -224,31 +220,29 @@ function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: 
 function PostActions({ groupId, post, onComment }: { groupId: string; post: Post; onComment: () => void }) {
   const { firebaseUser } = useAuth();
   const [isLiked, setIsLiked] = useState(false);
+  const [likes, setLikes] = useState(post.likes);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => { setLikes(post.likes); }, [post.likes]);
 
   useEffect(() => {
     if (!firebaseUser) return;
-    getDoc(doc(db, 'groups', groupId, 'posts', post.id, 'likes', firebaseUser.uid)).then(snap => setIsLiked(snap.exists()));
-  }, [groupId, post.id, firebaseUser?.uid]);
+    isGroupPostLiked(post.id, firebaseUser.uid).then(setIsLiked).catch(() => {});
+  }, [post.id, firebaseUser?.uid]);
 
   const toggleLike = async () => {
     if (!firebaseUser || busy) return;
-    // Optimista: el ícono cambia al toque, no espera la ida y vuelta al servidor.
+    // Optimista: el ícono y el contador cambian al toque, no esperan al servidor.
     const wasLiked = isLiked;
     setIsLiked(!wasLiked);
+    setLikes(n => n + (wasLiked ? -1 : 1));
     setBusy(true);
-    const likeRef = doc(db, 'groups', groupId, 'posts', post.id, 'likes', firebaseUser.uid);
-    const postRef = doc(db, 'groups', groupId, 'posts', post.id);
     try {
-      if (wasLiked) {
-        await deleteDoc(likeRef);
-        await updateDoc(postRef, { likesCount: increment(-1) });
-      } else {
-        await setDoc(likeRef, { uid: firebaseUser.uid, createdAt: serverTimestamp() });
-        await updateDoc(postRef, { likesCount: increment(1) });
-      }
+      if (wasLiked) await unlikeGroupPost(post.id, firebaseUser.uid);
+      else await likeGroupPost(post.id, firebaseUser.uid);
     } catch {
       setIsLiked(wasLiked);
+      setLikes(n => n + (wasLiked ? 1 : -1));
     } finally {
       setBusy(false);
     }
@@ -258,7 +252,7 @@ function PostActions({ groupId, post, onComment }: { groupId: string; post: Post
     <View style={styles.postActions}>
       <TouchableOpacity style={styles.postAction} onPress={toggleLike} disabled={busy}>
         <GolfFlagIcon color={isLiked ? COLORS.lime : COLORS.dim} size={17} />
-        {post.likes > 0 && <Text style={[styles.postActionText, isLiked && { color: COLORS.lime }]}>{post.likes}</Text>}
+        {likes > 0 && <Text style={[styles.postActionText, isLiked && { color: COLORS.lime }]}>{likes}</Text>}
       </TouchableOpacity>
       <TouchableOpacity style={styles.postAction} onPress={onComment}>
         <GolfBallIcon color={COLORS.dim} size={16} />
@@ -453,20 +447,6 @@ function PostComposer({ visible, onClose, onPublish }: {
 
 // ─── GroupDetail ──────────────────────────────────────────────────────────────
 
-const uploadGroupPostPhoto = async (uri: string, groupId: string, postId: string, index: number): Promise<string> => {
-  const blob: Blob = await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.onload = () => resolve(xhr.response);
-    xhr.onerror = reject;
-    xhr.responseType = 'blob';
-    xhr.open('GET', uri, true);
-    xhr.send(null);
-  });
-  const photoRef = storageRef(storage, `groups/${groupId}/posts/${postId}/${index}.jpg`);
-  await uploadBytes(photoRef, blob, { contentType: 'image/jpeg' });
-  return getDownloadURL(photoRef);
-};
-
 function GroupSettingsMenu({ visible, onClose, onEdit, onDelete }: { visible: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -486,13 +466,13 @@ function GroupSettingsMenu({ visible, onClose, onEdit, onDelete }: { visible: bo
   );
 }
 
-function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: boolean; onBack: () => void }) {
+function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isMember: boolean; onBack: () => void; onChanged: () => void }) {
   const navigation = useNavigation<any>();
   const { firebaseUser, userDoc } = useAuth();
   const [tab, setTab] = useState(0);
   const [showComposer, setShowComposer] = useState(false);
-  const [posts, setPosts] = useState<GroupPostDoc[]>([]);
-  const [members, setMembers] = useState<GroupMemberDoc[]>([]);
+  const [posts, setPosts] = useState<GroupPost[]>([]);
+  const [members, setMembers] = useState<GroupMember[]>([]);
   const [torneos, setTorneos] = useState<TournamentDoc[]>([]);
   const [commentsPost, setCommentsPost] = useState<Post | null>(null);
   const [joining, setJoining] = useState(false);
@@ -513,6 +493,7 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
           try {
             await deleteGroup(group.id);
             onBack();
+            onChanged();
           } catch {
             Alert.alert('Error', 'No pudimos eliminar el grupo. Probá de nuevo.');
             setDeletingGroup(false);
@@ -534,12 +515,22 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
     }
   };
 
-  // Las reglas solo dejan leer posts a miembros — no suscribirse si no lo sos.
-  useEffect(() => {
+  // Las políticas solo dejan leer posts a miembros.
+  const cargarPosts = useCallback(async () => {
     if (!isMember) { setPosts([]); return; }
-    const q = query(collection(db, 'groups', group.id, 'posts'), orderBy('createdAt', 'desc'));
-    return onSnapshot(q, snap => setPosts(snap.docs.map(d => ({ ...d.data(), id: d.id }) as GroupPostDoc)));
+    try { setPosts(await getGroupPosts(group.id)); }
+    catch (e) { console.error('No se pudieron cargar los posts', e); }
   }, [group.id, isMember]);
+
+  // Miembros: legibles por cualquiera si es club, solo por miembros si es privado.
+  const cargarMiembros = useCallback(async () => {
+    if (!isMember && group.type !== 'club') { setMembers([]); return; }
+    try { setMembers(await getGroupMembers(group.id)); }
+    catch (e) { console.error('No se pudieron cargar los miembros', e); }
+  }, [group.id, group.type, isMember]);
+
+  // Se recarga al volver a la pantalla (por ejemplo, después de agregar miembros).
+  useFocusEffect(useCallback(() => { cargarPosts(); cargarMiembros(); }, [cargarPosts, cargarMiembros]));
 
   useEffect(() => {
     if (!isMember) { setTorneos([]); return; }
@@ -547,13 +538,6 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
     return onSnapshot(q, snap => setTorneos(snap.docs.map(d => ({ ...d.data(), id: d.id }) as TournamentDoc)));
   }, [group.id, isMember]);
 
-  // Miembros: legibles por cualquiera si es club, solo por miembros si es privado.
-  useEffect(() => {
-    if (!isMember && group.type !== 'club') { setMembers([]); return; }
-    return onSnapshot(collection(db, 'groups', group.id, 'members'), snap =>
-      setMembers(snap.docs.map(d => d.data() as GroupMemberDoc))
-    );
-  }, [group.id, isMember]);
 
   const handleTabPress = (i: number) => {
     setTab(i); tabRef.current = i;
@@ -561,11 +545,11 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
   };
 
   const handleJoin = async () => {
-    if (!userDoc || joining) return;
+    if (!firebaseUser || joining) return;
     setJoining(true);
     try {
-      await joinGroup(group.id, userDoc);
-      // La snapshot de "mis grupos" del padre actualiza isMember sola.
+      await joinGroup(group.id, firebaseUser.uid);
+      onChanged(); // el padre recarga "mis grupos" y con eso isMember
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al grupo. Probá de nuevo.');
     } finally {
@@ -580,7 +564,8 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
     setRemovingUid(uid);
     try {
       await removeMemberFromGroup(group.id, uid);
-      if (uid === firebaseUser?.uid) onBack();
+      if (uid === firebaseUser?.uid) { onBack(); onChanged(); }
+      else await cargarMiembros();
     } catch {
       Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
     } finally {
@@ -595,7 +580,7 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
     ]);
   };
 
-  const confirmarEliminar = (m: GroupMemberDoc) => {
+  const confirmarEliminar = (m: GroupMember) => {
     Alert.alert('Eliminar del grupo', `¿Sacar a ${m.displayName} del grupo?`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Eliminar', style: 'destructive', onPress: () => eliminarMiembro(m.uid) },
@@ -603,35 +588,15 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
   };
 
   const publicar = async (text: string, photoUris: string[]) => {
-    if (!firebaseUser || !userDoc) return;
-    const postRef = doc(collection(db, 'groups', group.id, 'posts'));
-    const photoUrls = await Promise.all(photoUris.map((uri, i) => uploadGroupPostPhoto(uri, group.id, postRef.id, i)));
-    const authorInitials = userDoc.displayName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-    await setDoc(postRef, {
-      id: postRef.id,
-      authorId: firebaseUser.uid,
-      authorName: userDoc.displayName,
-      authorInitials,
-      authorPhotoURL: userDoc.photoURL ?? null,
-      kind: photoUrls.length > 0 ? 'fotos' : 'texto',
-      text: text || null,
-      photos: photoUrls.length > 0 ? photoUrls : null,
-      price: null,
-      eventDate: null,
-      eventLocation: null,
-      attendeesCount: null,
-      pinned: false,
-      likesCount: 0,
-      commentsCount: 0,
-      createdAt: serverTimestamp(),
-    });
-    await updateDoc(doc(db, 'groups', group.id), { lastActivityAt: serverTimestamp() });
+    if (!firebaseUser) return;
+    await createGroupPost(group.id, firebaseUser.uid, text, photoUris);
+    await cargarPosts();
   };
 
   const TABS = ['Actividad', 'Torneos', 'Participantes'];
 
-  // Adapta el doc real de Firestore a la forma que esperan los componentes de post.
-  const toPost = (p: GroupPostDoc): Post => ({
+  // Adapta el post de Supabase a la forma que esperan los componentes de post.
+  const toPost = (p: GroupPost): Post => ({
     id: p.id,
     tipo: p.kind === 'fotos' ? 'fotos' : p.kind === 'sistema' ? 'sistema' : 'texto',
     autorId: p.authorId,
@@ -642,13 +607,13 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
     color: COLORS.lime,
     tiempo: formatTs(p.createdAt),
     texto: p.text ?? undefined,
-    fotos: p.photos ?? undefined,
+    fotos: p.photos.length > 0 ? p.photos : undefined,
     likes: p.likesCount,
     comentarios: p.commentsCount,
     pinned: p.pinned,
   });
 
-  const renderPost = (postDoc: GroupPostDoc) => {
+  const renderPost = (postDoc: GroupPost) => {
     const post = toPost(postDoc);
     const onComment = () => setCommentsPost(post);
     switch (post.tipo) {
@@ -666,8 +631,8 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
           visible={!!commentsPost}
           onClose={() => setCommentsPost(null)}
           count={commentsPost.comentarios}
-          groupId={group.id}
           postId={commentsPost.id}
+          onCommentAdded={cargarPosts}
         />
       )}
 
@@ -702,7 +667,7 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
           <GroupSettingsMenu
             visible={groupMenuOpen}
             onClose={() => setGroupMenuOpen(false)}
-            onEdit={() => navigation.navigate('CreateGrupo', { group })}
+            onEdit={() => navigation.navigate('CreateGrupo', { group: { id: group.id, name: group.name } })}
             onDelete={onEliminarGrupo}
           />
         )}
@@ -846,7 +811,7 @@ function GroupDetail({ group, isMember, onBack }: { group: GroupDoc; isMember: b
 
 // ─── Rows ─────────────────────────────────────────────────────────────────────
 
-function GroupRow({ group, isMember, onPress }: { group: GroupDoc; isMember: boolean; onPress: () => void }) {
+function GroupRow({ group, isMember, onPress }: { group: Group; isMember: boolean; onPress: () => void }) {
   const visual = groupVisual(group);
   return (
     <TouchableOpacity style={styles.row} onPress={onPress}>
@@ -924,8 +889,8 @@ export default function SearchScreen() {
   const { firebaseUser } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [myGroups, setMyGroups] = useState<GroupDoc[]>([]);
-  const [clubs, setClubs] = useState<GroupDoc[]>([]);
+  const [myGroups, setMyGroups] = useState<Group[]>([]);
+  const [clubs, setClubs] = useState<Group[]>([]);
   const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
 
   // Jugadores registrados (hasta 200 por ahora).
@@ -935,22 +900,20 @@ export default function SearchScreen() {
       .catch(() => {});
   }, []);
 
-  // Mis grupos (privados y clubes a los que me sumé).
-  useEffect(() => {
+  // Mis grupos (privados y clubes a los que me sumé) + clubes públicos para descubrir.
+  // Se recarga al volver a la pestaña y cuando el detalle avisa que algo cambió.
+  const cargarGrupos = useCallback(async () => {
     if (!firebaseUser) { setMyGroups([]); return; }
-    const qMine = query(collection(db, 'groups'), where('memberUids', 'array-contains', firebaseUser.uid));
-    return onSnapshot(qMine, snap => {
-      const groups = snap.docs.map(d => ({ ...d.data(), id: d.id }) as GroupDoc);
-      groups.sort((a, b) => (b.lastActivityAt?.toMillis?.() ?? 0) - (a.lastActivityAt?.toMillis?.() ?? 0));
-      setMyGroups(groups);
-    });
+    try {
+      const [mine, clubList] = await Promise.all([getMyGroups(firebaseUser.uid), getClubGroups()]);
+      setMyGroups(mine);
+      setClubs(clubList);
+    } catch (e) {
+      console.error('No se pudieron cargar los grupos', e);
+    }
   }, [firebaseUser?.uid]);
 
-  // Clubes públicos (para descubrirlos en la búsqueda).
-  useEffect(() => {
-    const qClubs = query(collection(db, 'groups'), where('type', '==', 'club'));
-    return onSnapshot(qClubs, snap => setClubs(snap.docs.map(d => ({ ...d.data(), id: d.id }) as GroupDoc)));
-  }, []);
+  useFocusEffect(useCallback(() => { cargarGrupos(); }, [cargarGrupos]));
 
   const myGroupIds = new Set(myGroups.map(g => g.id));
   const allGroups = [...myGroups, ...clubs.filter(c => !myGroupIds.has(c.id))];
@@ -963,7 +926,7 @@ export default function SearchScreen() {
   );
   const isSearching = search.length > 0;
 
-  // Buscamos el grupo por id en la data viva para que el detalle se actualice con las snapshots.
+  // Buscamos el grupo por id en la data cargada para que el detalle refleje cada recarga.
   const selectedGroup = selectedGroupId ? allGroups.find(g => g.id === selectedGroupId) ?? null : null;
 
   if (selectedGroup) {
@@ -973,6 +936,7 @@ export default function SearchScreen() {
           group={selectedGroup}
           isMember={myGroupIds.has(selectedGroup.id)}
           onBack={() => setSelectedGroupId(null)}
+          onChanged={cargarGrupos}
         />
       </SafeAreaView>
     );

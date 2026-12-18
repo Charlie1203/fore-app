@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { createGroup, updateGroupName } from '../services/groups';
-import type { GroupDoc } from '../firebase/types';
+import type { Group } from '../services/groups';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#222', border2: '#2a2a2a',
@@ -15,15 +15,15 @@ const COLORS = {
 export default function CreateGrupoScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { userDoc } = useAuth();
-  const editing: GroupDoc | null = route.params?.group ?? null;
+  const { userId } = useAuth();
+  const editing: Pick<Group, 'id' | 'name'> | null = route.params?.group ?? null;
   const [nombre, setNombre] = useState(editing?.name ?? '');
   const [saving, setSaving] = useState(false);
 
   const canCreate = nombre.trim().length > 0 && !saving;
 
   const handleCreate = async () => {
-    if (!canCreate || !userDoc) return;
+    if (!canCreate || !userId) return;
     setSaving(true);
     try {
       if (editing) {
@@ -31,7 +31,7 @@ export default function CreateGrupoScreen() {
         navigation.goBack();
         return;
       }
-      const groupId = await createGroup(nombre.trim(), userDoc);
+      const groupId = await createGroup(nombre.trim(), userId);
       // replace: si vuelve atrás desde "agregar gente", el grupo ya quedó creado.
       navigation.replace('AgregarMiembros', { groupId, groupName: nombre.trim(), fromCreate: true });
     } catch {

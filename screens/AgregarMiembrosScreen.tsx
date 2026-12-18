@@ -4,11 +4,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { doc, onSnapshot } from 'firebase/firestore';
 import { listUsers } from '../services/profiles';
-import { addMemberToGroup } from '../services/groups';
-import type { UserDoc, GroupDoc } from '../firebase/types';
+import { addMemberToGroup, getGroupMemberIds } from '../services/groups';
+import type { UserDoc } from '../firebase/types';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#222', border2: '#2a2a2a',
@@ -22,7 +20,7 @@ function initialsOf(name: string): string {
 export default function AgregarMiembrosScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { firebaseUser } = useAuth();
   const groupId: string = route.params.groupId;
   const groupName: string = route.params?.groupName ?? 'el grupo';
   const fromCreate: boolean = route.params?.fromCreate ?? false;
@@ -44,10 +42,7 @@ export default function AgregarMiembrosScreen() {
 
   // Miembros actuales del grupo, para no ofrecer agregar a quien ya está.
   useEffect(() => {
-    return onSnapshot(doc(db, 'groups', groupId), snap => {
-      const data = snap.data() as GroupDoc | undefined;
-      setMemberUids(data?.memberUids ?? []);
-    });
+    getGroupMemberIds(groupId).then(setMemberUids).catch(() => {});
   }, [groupId]);
 
   const toggle = (uid: string) =>
@@ -63,13 +58,12 @@ export default function AgregarMiembrosScreen() {
   const salir = () => fromCreate ? navigation.popToTop() : navigation.goBack();
 
   const agregar = async () => {
-    if (seleccionados.length === 0 || !userDoc || saving) return;
+    if (seleccionados.length === 0 || saving) return;
     setSaving(true);
     try {
       const elegidos = usuarios.filter(u => seleccionados.includes(u.uid));
-      await Promise.all(elegidos.map(u =>
-        addMemberToGroup(groupId, groupName, { uid: u.uid, displayName: u.displayName, handicap: u.handicap, photoURL: u.photoURL }, userDoc.displayName)
-      ));
+      // La notificación "te agregó al grupo" la crea un trigger en la base.
+      await Promise.all(elegidos.map(u => addMemberToGroup(groupId, u.uid)));
       Alert.alert(
         '¡Listo!',
         `${elegidos.length === 1 ? `${elegidos[0].displayName} ya es parte` : `${elegidos.length} jugadores ya son parte`} de ${groupName}.`,
