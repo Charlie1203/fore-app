@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
 	photoGridImg: { width: '100%', height: '100%' },
 	photoGridOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
 	photoGridOverlayNum: { fontSize: 22, fontWeight: '800', color: COLORS.white },
-	lightboxOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.82)', alignItems: 'center', justifyContent: 'center' }, // se ve la app atrás, oscurecida
+	lightboxOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' }, // se ve la app atrás, oscurecida
 	lightboxClose: { position: 'absolute', top: 50, right: 20, zIndex: 10 },
 	lightboxCount: { position: 'absolute', top: 56, alignSelf: 'center', color: '#fff', fontSize: 14, fontWeight: '600' },
 });
