@@ -1,5 +1,6 @@
 import { supabase } from '../supabase/client';
 import { initialsOf } from './rounds';
+import { uploadImage } from './storage';
 
 // Nombre, foto y handicap de miembros y autores vienen siempre por join a
 // profiles: nunca se guardan copiados, así un cambio de perfil se ve en todos
@@ -187,14 +188,8 @@ export async function getGroupPosts(groupId: string): Promise<GroupPost[]> {
 /** Publica en el grupo. El trigger touch_group_activity actualiza la última actividad. */
 export async function createGroupPost(groupId: string, userId: string, text: string, photoUris: string[]): Promise<void> {
 	const stamp = Date.now();
-	const photos = await Promise.all(photoUris.map(async (uri, i) => {
-		const body = await (await fetch(uri)).arrayBuffer();
-		// La política de storage exige subir dentro de la carpeta propia: {uid}/...
-		const path = `${userId}/${groupId}-${stamp}-${i}.jpg`;
-		const { error } = await supabase.storage.from('group-photos').upload(path, body, { contentType: 'image/jpeg' });
-		if (error) throw error;
-		return supabase.storage.from('group-photos').getPublicUrl(path).data.publicUrl;
-	}));
+	const photos = await Promise.all(photoUris.map((uri, i) =>
+		uploadImage('group-photos', `${userId}/${groupId}-${stamp}-${i}.jpg`, uri)));
 	const { error } = await supabase.from('group_posts').insert({
 		group_id: groupId,
 		user_id: userId,

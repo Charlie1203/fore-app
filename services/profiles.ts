@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client';
+import { uploadImage } from './storage';
 import type { Profile, ProfileStats, ProfileUpdate } from '../supabase/types';
 import type { UserDoc } from '../firebase/types';
 
@@ -37,13 +38,9 @@ export async function updateProfile(id: string, patch: ProfileUpdate): Promise<v
  * y torneos traen la foto con un join al perfil, el cambio se ve en todos lados.
  */
 export async function uploadAvatar(userId: string, localUri: string): Promise<string> {
-	const body = await (await fetch(localUri)).arrayBuffer();
-	const path = `${userId}/avatar-${Date.now()}.jpg`;
-	const { error } = await supabase.storage.from('avatars').upload(path, body, { contentType: 'image/jpeg' });
-	if (error) throw error;
-	const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-	await updateProfile(userId, { photo_url: data.publicUrl });
-	return data.publicUrl;
+	const url = await uploadImage('avatars', `${userId}/avatar-${Date.now()}.jpg`, localUri);
+	await updateProfile(userId, { photo_url: url });
+	return url;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client';
+import { uploadImage } from './storage';
 import type { HoleResult } from '../firebase/types';
 
 // Ronda lista para mostrar. El autor (nombre, foto) viene con un join a
@@ -137,13 +138,7 @@ export async function getPublicRoundsSince(since: Date): Promise<Round[]> {
 /** Sube las fotos de una ronda a {uid}/... (la política de storage exige la carpeta propia). */
 async function uploadRoundPhotos(userId: string, uris: string[]): Promise<string[]> {
 	const stamp = Date.now();
-	return Promise.all(uris.map(async (uri, i) => {
-		const body = await (await fetch(uri)).arrayBuffer();
-		const path = `${userId}/${stamp}-${i}.jpg`;
-		const { error } = await supabase.storage.from('round-photos').upload(path, body, { contentType: 'image/jpeg' });
-		if (error) throw error;
-		return supabase.storage.from('round-photos').getPublicUrl(path).data.publicUrl;
-	}));
+	return Promise.all(uris.map((uri, i) => uploadImage('round-photos', `${userId}/${stamp}-${i}.jpg`, uri)));
 }
 
 export async function createRound(params: {
