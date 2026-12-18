@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
 import { useState, useEffect, useRef } from "react";
+import ZoomableImage from "./ZoomableImage";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import Svg, { Ellipse, Line, Polygon, Circle, Path } from "react-native-svg";
@@ -436,6 +437,8 @@ function PhotoGrid({ photos, onPress }: { photos: string[]; onPress: (index: num
 }
 
 function PhotoLightbox({ visible, photos, initialIndex, onClose }: { visible: boolean; photos: string[]; initialIndex: number; onClose: () => void }) {
+	// Con zoom no se pasa de foto: el dedo mueve la foto agrandada.
+	const [zoomed, setZoomed] = useState(false);
 	if (!visible) return null;
 	return (
 		<Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -446,11 +449,12 @@ function PhotoLightbox({ visible, photos, initialIndex, onClose }: { visible: bo
 				<ScrollView
 					horizontal
 					pagingEnabled
+					scrollEnabled={!zoomed}
 					showsHorizontalScrollIndicator={false}
 					contentOffset={{ x: initialIndex * SCREEN_W, y: 0 }}
 				>
 					{photos.map((uri, i) => (
-						<Image key={i} source={{ uri }} style={{ width: SCREEN_W, height: SCREEN_H }} resizeMode="contain" />
+						<ZoomableImage key={i} uri={uri} width={SCREEN_W} height={SCREEN_H} onZoomChange={setZoomed} />
 					))}
 				</ScrollView>
 			</View>
