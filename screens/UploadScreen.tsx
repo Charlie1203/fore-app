@@ -8,6 +8,8 @@ import { useAuth } from '../context/AuthContext';
 import type { HoleResult } from '../supabase/types';
 import { createRound, getUserRounds } from '../services/rounds';
 import { type Club, type Course, getClubs } from '../services/courses';
+import { getVueltaEnCurso, saveVueltaEnCurso, clearVueltaEnCurso } from '../services/vueltaEnCurso';
+import VueltaEnVivo from '../components/VueltaEnVivo';
 import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
 const COLORS = {
@@ -19,9 +21,11 @@ const COLORS = {
 // Solo hasta elegir cancha: después se usan los pares reales de la cancha (services/courses.ts).
 const DEFAULT_PARS = [4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 4, 5];
 
-type Step = 1 | 2 | 3 | 4;
+// 5 = vuelta en vivo (hoyo por hoyo); después va a 4 (Publicar).
+type Step = 1 | 2 | 3 | 4 | 5;
 function stepTitle(step: Step, course: Course | null): string {
   if (step === 1) return 'Cargar tarjeta';
+  if (step === 5) return 'Vuelta en vivo';
   if (step === 2) return `${course?.frontLabel ?? 'Ida'} · hoyos 1-9`;
   if (step === 3) return `${course?.backLabel ?? 'Vuelta'} · hoyos 10-18`;
   return 'Publicar';
@@ -42,7 +46,7 @@ function StepIndicator({ step }: { step: Step }) {
 
 function StepCancha({ course, onNext }: {
   course: Course | null;
-  onNext: (course: Course) => void;
+  onNext: (course: Course, modo: 'vivo' | 'tarjeta') => void;
 }) {
   const { userId } = useAuth();
   const [clubs, setClubs] = useState<Club[]>([]);
@@ -91,8 +95,8 @@ function StepCancha({ course, onNext }: {
     setSelectedCourse(c.courses.length === 1 ? c.courses[0] : null);
   };
 
-  const handleConfirm = () => {
-    if (selectedCourse) onNext(selectedCourse);
+  const empezar = (modo: 'vivo' | 'tarjeta') => {
+    if (selectedCourse) onNext(selectedCourse, modo);
   };
 
   return (
@@ -165,10 +169,13 @@ function StepCancha({ course, onNext }: {
 
       <TouchableOpacity
         style={[styles.nextBtn, !selectedCourse && { opacity: 0.4 }]}
-        onPress={handleConfirm}
+        onPress={() => empezar('vivo')}
         disabled={!selectedCourse}
       >
-        <Text style={styles.nextBtnText}>Continuar →</Text>
+        <Text style={styles.nextBtnText}>⛳ Empezar vuelta en vivo</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => empezar('tarjeta')} disabled={!selectedCourse} style={{ marginTop: 14, opacity: selectedCourse ? 1 : 0.4 }}>
+        <Text style={styles.skipLink}>Ya jugué: cargar la tarjeta completa</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -469,17 +476,43 @@ export default function UploadScreen() {
   const [scores, setScores] = useState(DEFAULT_PARS.map(p => p));
   const [holesPlayed, setHolesPlayed] = useState<9 | 18>(18);
   const [saving, setSaving] = useState(false);
+  // Vuelta en vivo: se guarda en el teléfono en cada cambio y se retoma al volver.
+  const [enVivo, setEnVivo] = useState(false);
+  const [hole, setHole] = useState(0);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVueltaEnCurso().then(v => {
+      if (!v) return;
+      setSelected(v.course);
+      setScores(v.scores);
+      setHole(v.hole);
+      setStartedAt(v.startedAt);
+      setEnVivo(true);
+      setStep(5);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!enVivo || !selected || !startedAt) return;
+    saveVueltaEnCurso({ course: selected, scores, hole, startedAt }).catch(() => {});
+  }, [enVivo, selected, scores, hole, startedAt]);
 
   const inc = (i: number) => setScores(s => s.map((v, idx) => idx === i ? v + 1 : v));
   const dec = (i: number) => setScores(s => s.map((v, idx) => idx === i ? Math.max(1, v - 1) : v));
 
   const goBack = () => {
-    if (step === 4) setStep(holesPlayed === 18 ? 3 : 2);
+    if (step === 4 && enVivo) setStep(5);
+    else if (step === 4) setStep(holesPlayed === 18 ? 3 : 2);
     else if (step === 3) setStep(2);
     else if (step === 2) setStep(1);
   };
 
   const reset = () => {
+    clearVueltaEnCurso().catch(() => {});
+    setEnVivo(false);
+    setHole(0);
+    setStartedAt(null);
     setStep(1);
     setSelected(null);
     setScores(DEFAULT_PARS.map(p => p));
@@ -537,20 +570,43 @@ export default function UploadScreen() {
     <SafeAreaView style={styles.container} edges={["top"]}>
       <View style={styles.header}>
         <View style={styles.headerInner}>
-          {step > 1 && (
+          {step > 1 && step !== 5 && (
             <TouchableOpacity onPress={goBack}>
               <Text style={styles.backBtn}>← Atrás</Text>
             </TouchableOpacity>
           )}
           <Text style={styles.headerTitle}>{stepTitle(step, selected)}</Text>
         </View>
-        <View style={{ paddingHorizontal: 18 }}><StepIndicator step={step} /></View>
+        <View style={{ paddingHorizontal: 18 }}><StepIndicator step={step === 5 ? 2 : step} /></View>
       </View>
 
       {step === 1 && (
         <StepCancha
           course={selected}
-          onNext={c => { setSelected(c); setScores([...c.pars]); setStep(2); }}
+          onNext={(c, modo) => {
+            setSelected(c);
+            setScores([...c.pars]);
+            if (modo === 'vivo') {
+              setHole(0);
+              setStartedAt(new Date().toISOString());
+              setEnVivo(true);
+              setStep(5);
+            } else {
+              setStep(2);
+            }
+          }}
+        />
+      )}
+
+      {step === 5 && selected && (
+        <VueltaEnVivo
+          course={selected}
+          scores={scores}
+          hole={hole}
+          onChangeScore={(h, v) => setScores(s => s.map((x, i) => i === h ? v : x))}
+          onGoTo={setHole}
+          onFinish={h => { setHolesPlayed(h); setStep(4); }}
+          onAbandon={reset}
         />
       )}
 
