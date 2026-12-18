@@ -4,18 +4,19 @@ import {
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useState, useRef, useEffect } from 'react';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import PagerView from 'react-native-pager-view';
 import { useAuth } from '../context/AuthContext';
 import { logout } from '../services/auth';
-import { doc, collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { getProfile, getProfileStats, toLegacyUserDoc, updateProfile, uploadAvatar } from '../services/profiles';
 import { isValidUsernameFormat } from '../services/usernames';
 import * as ImagePicker from 'expo-image-picker';
-import type { RoundDoc, UserDoc } from '../firebase/types';
+import type { UserDoc } from '../firebase/types';
+import { type Round, getUserRounds } from '../services/rounds';
 import { followDocId, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
 
@@ -231,23 +232,20 @@ export default function ProfileScreen() {
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [viewUserDoc, setViewUserDoc] = useState<UserDoc | null>(null);
-  const [rounds, setRounds] = useState<RoundDoc[]>([]);
+  const [rounds, setRounds] = useState<Round[]>([]);
   const pagerRef = useRef<PagerView>(null);
 
-  useEffect(() => {
-    // El propio uid puede leer también sus rondas privadas; para un perfil ajeno
-    // solo se pueden ver las públicas — la query tiene que reflejar eso o Firestore
-    // la rechaza entera (no la filtra resultado por resultado).
-    const targetUid = isOwnProfile ? firebaseUser?.uid : viewUser?.uid;
+  // Las políticas RLS deciden qué rondas se ven: las propias todas (incluso privadas),
+  // las ajenas solo públicas o "amigos" si lo seguís. Se recarga al volver a la pantalla.
+  const targetUid = isOwnProfile ? firebaseUser?.uid : viewUser?.uid;
+  useFocusEffect(useCallback(() => {
     if (!targetUid) { setRounds([]); return; }
-    const q = isOwnProfile
-      ? query(collection(db, 'rounds'), where('userId', '==', targetUid), orderBy('date', 'desc'))
-      : query(collection(db, 'rounds'), where('userId', '==', targetUid), where('visibility', '==', 'public'), orderBy('date', 'desc'));
-    const unsubscribe = onSnapshot(q, snap => {
-      setRounds(snap.docs.map(d => d.data() as RoundDoc));
-    });
-    return unsubscribe;
-  }, [isOwnProfile, firebaseUser?.uid, viewUser?.uid]);
+    let cancelled = false;
+    getUserRounds(targetUid)
+      .then(list => { if (!cancelled) setRounds(list); })
+      .catch(e => console.error('No se pudieron cargar las rondas', e));
+    return () => { cancelled = true; };
+  }, [targetUid]));
 
   // Trae el doc real del usuario visto para tener contadores/handicap al día, no lo que se pasó al navegar.
   useEffect(() => {
@@ -423,7 +421,7 @@ export default function ProfileScreen() {
             showsVerticalScrollIndicator={false}
           >
             {rounds.length > 0
-              ? rounds.map(r => <RoundCard key={r.id} round={r} />)
+              ? rounds.map(r => <RoundCard key={r.id} round={r} onDeleted={id => setRounds(prev => prev.filter(x => x.id !== id))} />)
               : <Text style={styles.emptyHistorial}>{isOwnProfile ? 'Todavía no cargaste ninguna vuelta.' : 'Sin vueltas cargadas.'}</Text>
             }
           </Animated.ScrollView>

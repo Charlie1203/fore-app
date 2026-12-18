@@ -5,10 +5,10 @@ import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { db, storage } from '../firebase/config';
-import { collection, doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, query, where, orderBy, limit, getDocs, onSnapshot } from 'firebase/firestore';
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
-import type { HoleResult, RoundDoc, TournamentDoc, TournamentParticipantDoc } from '../firebase/types';
+import { db } from '../firebase/config';
+import { collection, doc, getDoc, query, where, onSnapshot } from 'firebase/firestore';
+import type { HoleResult, TournamentDoc, TournamentParticipantDoc } from '../firebase/types';
+import { createRound, getUserRounds } from '../services/rounds';
 import { linkRoundToTournaments, type TorneoRondaSeleccion } from '../services/tournaments';
 
 const COLORS = {
@@ -72,18 +72,16 @@ function StepCancha({ club, course, onNext }: {
 
   useEffect(() => {
     if (!firebaseUser) { setLoadingRecientes(false); return; }
-    const q = query(collection(db, 'rounds'), where('userId', '==', firebaseUser.uid), orderBy('date', 'desc'), limit(15));
-    getDocs(q).then(snap => {
+    getUserRounds(firebaseUser.uid, 15).then(rounds => {
       const seen = new Set<string>();
       const list: { club: string; course: string }[] = [];
-      snap.docs.forEach(d => {
-        const r = d.data() as RoundDoc;
+      rounds.forEach(r => {
         if (!r.clubName || !r.courseName) return; // vueltas viejas cargadas sin cancha
         const key = `${r.clubName}__${r.courseName}`;
         if (!seen.has(key) && list.length < 3) { seen.add(key); list.push({ club: r.clubName, course: r.courseName }); }
       });
       setRecientes(list);
-    }).finally(() => setLoadingRecientes(false));
+    }).catch(() => {}).finally(() => setLoadingRecientes(false));
   }, [firebaseUser?.uid]);
 
   const filtered = search.length > 0 ? CLUBS.filter(c => c.name.toLowerCase().includes(search.toLowerCase())) : [];
@@ -248,7 +246,7 @@ function StepNueve({ club, course, label, offset, scores, onInc, onDec, footer }
 
 function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   scores: number[]; holesPlayed: 9 | 18; club: string; course: string; saving: boolean;
-  onDone: (opts: { photos: string[]; shareOnFeed: boolean; selecciones: TorneoRondaSeleccion[] }) => void;
+  onDone: (opts: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => void;
 }) {
   const { firebaseUser } = useAuth();
   const [shareOnFeed, setShareOnFeed] = useState(false);
@@ -447,7 +445,7 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
 
       <TouchableOpacity
         style={[styles.nextBtn, saving && { opacity: 0.6 }]}
-        onPress={() => onDone({ photos: shareOnFeed ? photos : [], shareOnFeed, selecciones })}
+        onPress={() => onDone({ photos: shareOnFeed ? photos : [], shareOnFeed, caption: shareOnFeed ? comment.trim() : '', selecciones })}
         disabled={saving}
       >
         {saving
@@ -459,23 +457,9 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   );
 }
 
-const uploadRoundPhoto = async (uri: string, uid: string, roundId: string, index: number): Promise<string> => {
-  const blob: Blob = await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.onload = () => resolve(xhr.response);
-    xhr.onerror = reject;
-    xhr.responseType = 'blob';
-    xhr.open('GET', uri, true);
-    xhr.send(null);
-  });
-  const photoRef = storageRef(storage, `rounds/${uid}/${roundId}/${index}.jpg`);
-  await uploadBytes(photoRef, blob, { contentType: 'image/jpeg' });
-  return getDownloadURL(photoRef);
-};
-
 export default function UploadScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { firebaseUser } = useAuth();
   const [step, setStep] = useState<Step>(1);
   const [club, setClub] = useState('');
   const [course, setCourse] = useState('');
@@ -500,7 +484,7 @@ export default function UploadScreen() {
     setHolesPlayed(18);
   };
 
-  const guardarRonda = async (holes: 9 | 18, { photos, shareOnFeed, selecciones }: { photos: string[]; shareOnFeed: boolean; selecciones: TorneoRondaSeleccion[] }) => {
+  const guardarRonda = async (holes: 9 | 18, { photos, shareOnFeed, caption, selecciones }: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => {
     if (!firebaseUser) return;
     setSaving(true);
     try {
@@ -519,37 +503,21 @@ export default function UploadScreen() {
         return { number: i + 1, score, par: pares[i] };
       });
 
-      const roundRef = doc(collection(db, 'rounds'));
-      const photoUrls = photos.length > 0
-        ? await Promise.all(photos.map((uri, i) => uploadRoundPhoto(uri, firebaseUser.uid, roundRef.id, i)))
-        : [];
-
-      const authorName = userDoc?.displayName ?? 'Jugador';
-      const authorInitials = authorName.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-
-      await setDoc(roundRef, {
-        id: roundRef.id,
+      // El autor no se copia en la ronda (se trae con un join al mostrarla), y el
+      // contador de rondas del perfil se calcula solo: no hay nada más que actualizar.
+      await createRound({
         userId: firebaseUser.uid,
-        authorName,
-        authorInitials,
-        authorPhotoURL: userDoc?.photoURL ?? null,
-        courseId: null,
         courseName: course,
         clubName: club,
-        date: serverTimestamp(),
         holes: holeResults,
         totalScore,
         totalPar,
-        vsPar: totalScore - totalPar,
-        eagles, birdies: birdies, pars: parCount, bogeys, doublesPlus,
-        photos: photoUrls,
+        eagles, birdies, pars: parCount, bogeys, doublesPlus,
+        photoUris: photos,
+        caption: caption || null,
         visibility: shareOnFeed ? 'public' : 'private',
-        likesCount: 0,
-        commentsCount: 0,
-        tournamentIds: selecciones.map(s => s.tournamentId),
-        createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'users', firebaseUser.uid), { roundsCount: increment(1) });
+      // TODO(migración torneos): linkRoundToTournaments todavía escribe en Firestore.
       if (selecciones.length > 0) {
         await linkRoundToTournaments(selecciones, firebaseUser.uid, {
           totalScore, totalPar, vsPar: totalScore - totalPar,

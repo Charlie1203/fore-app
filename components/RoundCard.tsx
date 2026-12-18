@@ -20,12 +20,10 @@ import { useNavigation } from "@react-navigation/native";
 import Svg, { Ellipse, Line, Polygon, Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
-import { db } from "../firebase/config";
 import {
-	collection, query, orderBy, onSnapshot,
-	doc, getDoc, setDoc, deleteDoc, updateDoc, addDoc, increment, serverTimestamp,
-} from "firebase/firestore";
-import type { RoundDoc, CommentDoc } from "../firebase/types";
+	type Round, type RoundComment,
+	deleteRound, isRoundLiked, likeRound, unlikeRound, getRoundComments, addRoundComment,
+} from "../services/rounds";
 
 const SCREEN_W = Dimensions.get("window").width;
 const SCREEN_H = Dimensions.get("window").height;
@@ -188,23 +186,22 @@ export function Scorecard({ holes, score, vsPar }: { holes: { score: number; par
 	);
 }
 
-function formatFechaComentario(ts: any): string {
-	if (!ts?.toDate) return 'ahora';
-	return ts.toDate().toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+function formatFechaComentario(d: Date): string {
+	return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
 
-function CommentsSheet({ visible, roundId, count, onClose }: { visible: boolean; roundId: string; count: number; onClose: () => void }) {
+function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { visible: boolean; roundId: string; count: number; onClose: () => void; onCommentAdded: () => void }) {
 	const navigation = useNavigation<any>();
-	const { firebaseUser, userDoc } = useAuth();
+	const { userId, profile } = useAuth();
 	const [text, setText] = useState('');
-	const [comments, setComments] = useState<CommentDoc[]>([]);
+	const [comments, setComments] = useState<RoundComment[]>([]);
 	const [sending, setSending] = useState(false);
 	const scrollRef = useRef<ScrollViewInstance>(null);
 	const inputRef = useRef<TextInputInstance>(null);
 	const insets = useSafeAreaInsets();
 	const [kbHeight, setKbHeight] = useState(0);
 
-	const myInitials = (userDoc?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+	const myInitials = (profile?.display_name ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
 	// Solo iOS: en Android el teclado ya resizea la ventana nativa, no hace falta compensar a mano.
 	useEffect(() => {
@@ -216,32 +213,24 @@ function CommentsSheet({ visible, roundId, count, onClose }: { visible: boolean;
 
 	useEffect(() => {
 		if (!visible || !roundId) return;
-		const q = query(collection(db, 'rounds', roundId, 'comments'), orderBy('createdAt', 'asc'));
-		const unsubscribe = onSnapshot(q, snap => setComments(snap.docs.map(d => ({ ...d.data(), id: d.id }) as CommentDoc)));
-		return unsubscribe;
+		let cancelled = false;
+		getRoundComments(roundId).then(list => { if (!cancelled) setComments(list); }).catch(() => {});
+		return () => { cancelled = true; };
 	}, [visible, roundId]);
 
-	const abrirPerfil = (c: CommentDoc) => {
+	const abrirPerfil = (c: RoundComment) => {
 		navigation.navigate('PerfilUsuario', { viewUser: { uid: c.authorId, name: c.authorName, initials: c.authorInitials, bg: COLORS.lime, color: '#0f0f0f' } });
 	};
 
 	const enviar = async () => {
 		const value = text.trim();
-		if (!value || !roundId || !firebaseUser || sending) return;
+		if (!value || !roundId || !userId || sending) return;
 		setSending(true);
 		setText('');
 		try {
-			const authorName = userDoc?.displayName ?? 'Vos';
-			const authorInitials = authorName.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-			await addDoc(collection(db, 'rounds', roundId, 'comments'), {
-				authorId: firebaseUser.uid,
-				authorName,
-				authorInitials,
-				authorAvatarColor: '#0f0f0f',
-				text: value,
-				createdAt: serverTimestamp(),
-			});
-			await updateDoc(doc(db, 'rounds', roundId), { commentsCount: increment(1) });
+			await addRoundComment(roundId, userId, value);
+			setComments(await getRoundComments(roundId));
+			onCommentAdded();
 		} catch {
 			setText(value); // se perdió el envío, se lo devolvemos para que no lo pierda
 		} finally {
@@ -317,36 +306,36 @@ function CommentsSheet({ visible, roundId, count, onClose }: { visible: boolean;
 	);
 }
 
-function CardFooter({ roundId, likes, comments }: { roundId: string; likes: number; comments: number }) {
-	const { firebaseUser } = useAuth();
+function CardFooter({ roundId, likes: initialLikes, comments: initialComments }: { roundId: string; likes: number; comments: number }) {
+	const { userId } = useAuth();
 	const [isLiked, setIsLiked] = useState(false);
+	const [likes, setLikes] = useState(initialLikes);
+	const [comments, setComments] = useState(initialComments);
 	const [busy, setBusy] = useState(false);
 	const [showComments, setShowComments] = useState(false);
 
+	useEffect(() => { setLikes(initialLikes); }, [initialLikes]);
+	useEffect(() => { setComments(initialComments); }, [initialComments]);
+
 	useEffect(() => {
-		if (!firebaseUser) return;
-		getDoc(doc(db, 'rounds', roundId, 'likes', firebaseUser.uid)).then(snap => setIsLiked(snap.exists()));
-	}, [roundId, firebaseUser?.uid]);
+		if (!userId) return;
+		isRoundLiked(roundId, userId).then(setIsLiked).catch(() => {});
+	}, [roundId, userId]);
 
 	const toggleLike = async () => {
-		if (!firebaseUser || busy) return;
-		// Optimista: el ícono cambia al toque, no espera la ida y vuelta al servidor.
-		// Si la escritura falla, se revierte en el catch.
+		if (!userId || busy) return;
+		// Optimista: el ícono y el contador cambian al toque, no esperan la ida y
+		// vuelta al servidor. Si la escritura falla, se revierte en el catch.
 		const wasLiked = isLiked;
 		setIsLiked(!wasLiked);
+		setLikes(n => n + (wasLiked ? -1 : 1));
 		setBusy(true);
-		const likeRef = doc(db, 'rounds', roundId, 'likes', firebaseUser.uid);
-		const roundRef = doc(db, 'rounds', roundId);
 		try {
-			if (wasLiked) {
-				await deleteDoc(likeRef);
-				await updateDoc(roundRef, { likesCount: increment(-1) });
-			} else {
-				await setDoc(likeRef, { uid: firebaseUser.uid, createdAt: serverTimestamp() });
-				await updateDoc(roundRef, { likesCount: increment(1) });
-			}
+			if (wasLiked) await unlikeRound(roundId, userId);
+			else await likeRound(roundId, userId);
 		} catch {
 			setIsLiked(wasLiked);
+			setLikes(n => n + (wasLiked ? 1 : -1));
 		} finally {
 			setBusy(false);
 		}
@@ -354,7 +343,7 @@ function CardFooter({ roundId, likes, comments }: { roundId: string; likes: numb
 
 	return (
 		<>
-			<CommentsSheet visible={showComments} roundId={roundId} count={comments} onClose={() => setShowComments(false)} />
+			<CommentsSheet visible={showComments} roundId={roundId} count={comments} onClose={() => setShowComments(false)} onCommentAdded={() => setComments(n => n + 1)} />
 			<View style={styles.cardFooter}>
 				<TouchableOpacity style={styles.action} onPress={toggleLike} disabled={busy}>
 					<GolfFlagIcon color={isLiked ? COLORS.lime : COLORS.dim} size={17} />
@@ -460,9 +449,8 @@ function PhotoLightbox({ visible, photos, initialIndex, onClose }: { visible: bo
 	);
 }
 
-function formatFechaRonda(ts: any): string {
-	if (!ts?.toDate) return 'recién';
-	return ts.toDate().toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+function formatFechaRonda(d: Date): string {
+	return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
 
 function PostMenu({ visible, anchor, onClose, onDelete, deleting }: {
@@ -496,9 +484,9 @@ function PostMenu({ visible, anchor, onClose, onDelete, deleting }: {
 }
 
 /** Tarjeta de una ronda — la misma en el feed y en cualquier perfil (propio o ajeno). */
-export default function RoundCard({ round }: { round: RoundDoc }) {
+export default function RoundCard({ round, onDeleted }: { round: Round; onDeleted?: (roundId: string) => void }) {
 	const navigation = useNavigation<any>();
-	const { firebaseUser } = useAuth();
+	const { userId } = useAuth();
 	const [expanded, setExpanded] = useState(false);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -506,7 +494,7 @@ export default function RoundCard({ round }: { round: RoundDoc }) {
 	const [deleting, setDeleting] = useState(false);
 	const dotsRef = useRef<ViewInstance>(null);
 	const hasPhotos = round.photos.length > 0;
-	const esPropio = round.userId === firebaseUser?.uid;
+	const esPropio = round.userId === userId;
 
 	const openMenu = () => {
 		dotsRef.current?.measureInWindow((x, y, width, height) => {
@@ -526,7 +514,8 @@ export default function RoundCard({ round }: { round: RoundDoc }) {
 				text: 'Eliminar', style: 'destructive', onPress: async () => {
 					setDeleting(true);
 					try {
-						await deleteDoc(doc(db, 'rounds', round.id));
+						await deleteRound(round.id);
+						onDeleted?.(round.id);
 					} catch {
 						Alert.alert('Error', 'No pudimos eliminar la publicación. Probá de nuevo.');
 						setDeleting(false);

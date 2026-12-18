@@ -5,15 +5,15 @@ import {
 	StyleSheet,
 	TouchableOpacity,
 	Animated,
+	RefreshControl,
 } from "react-native";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { useRoute, useNavigation } from "@react-navigation/native";
+import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
-import { db } from "../firebase/config";
-import { collection, query, where, orderBy, limit, onSnapshot } from "firebase/firestore";
-import type { RoundDoc, FollowDoc } from "../firebase/types";
+import { supabase } from "../supabase/client";
+import { type Round, getFeedRounds } from "../services/rounds";
 import RoundCard from "../components/RoundCard";
 
 const COLORS = {
@@ -31,46 +31,38 @@ const COLORS = {
 export default function FeedScreen() {
 	const route = useRoute<any>();
 	const navigation = useNavigation<any>();
-	const { firebaseUser } = useAuth();
+	const { userId } = useAuth();
 	const toastOpacity = useRef(new Animated.Value(0)).current;
 	const [showToast, setShowToast] = useState(false);
-	const [rounds, setRounds] = useState<RoundDoc[]>([]);
+	const [rounds, setRounds] = useState<Round[]>([]);
 	const [hayNotifsSinLeer, setHayNotifsSinLeer] = useState(false);
-	const [followingIds, setFollowingIds] = useState<string[]>([]);
-	const [followingLoaded, setFollowingLoaded] = useState(false);
+	const [refreshing, setRefreshing] = useState(false);
 
-	useEffect(() => {
-		if (!firebaseUser) return;
-		const q = query(collection(db, 'users', firebaseUser.uid, 'notifications'), where('read', '==', false), limit(1));
-		return onSnapshot(q, snap => setHayNotifsSinLeer(!snap.empty));
-	}, [firebaseUser?.uid]);
+	const cargar = useCallback(async () => {
+		if (!userId) return;
+		try {
+			// A quién sigue el usuario determina qué rondas entran en el feed; las propias siempre.
+			const [{ data: follows }, { count }] = await Promise.all([
+				supabase.from('follows').select('following_id').eq('follower_id', userId),
+				supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('read', false),
+			]);
+			const ids = [userId, ...(follows ?? []).map(f => f.following_id as string)];
+			setRounds(await getFeedRounds(ids));
+			setHayNotifsSinLeer((count ?? 0) > 0);
+		} catch (e) {
+			console.error('No se pudo cargar el feed', e);
+		}
+	}, [userId]);
 
-	// A quién sigue el usuario — determina qué rondas entran en el feed.
-	useEffect(() => {
-		if (!firebaseUser) return;
-		const q = query(collection(db, 'follows'), where('followerUid', '==', firebaseUser.uid));
-		return onSnapshot(q, snap => {
-			setFollowingIds(snap.docs.map(d => (d.data() as FollowDoc).followingUid));
-			setFollowingLoaded(true);
-		});
-	}, [firebaseUser?.uid]);
+	// Supabase no empuja cambios en vivo como Firestore: se recarga cada vez que
+	// la pantalla vuelve a estar visible (por ejemplo, después de publicar una vuelta).
+	useFocusEffect(useCallback(() => { cargar(); }, [cargar]));
 
-	useEffect(() => {
-		if (!firebaseUser || !followingLoaded) return;
-		// Siempre incluye las propias, aunque no te sigas a vos mismo. Firestore permite hasta 30 valores en "in".
-		const ids = Array.from(new Set([firebaseUser.uid, ...followingIds])).slice(0, 30);
-		const q = query(
-			collection(db, 'rounds'),
-			where('visibility', '==', 'public'),
-			where('userId', 'in', ids),
-			orderBy('date', 'desc'),
-			limit(20),
-		);
-		const unsubscribe = onSnapshot(q, snap => {
-			setRounds(snap.docs.map(d => d.data() as RoundDoc));
-		});
-		return unsubscribe;
-	}, [firebaseUser?.uid, followingLoaded, followingIds.join(',')]);
+	const onRefresh = async () => {
+		setRefreshing(true);
+		await cargar();
+		setRefreshing(false);
+	};
 
 	useEffect(() => {
 		if (!route.params?.showSuccess) return;
@@ -98,7 +90,10 @@ export default function FeedScreen() {
 					</TouchableOpacity>
 				</View>
 			</View>
-			<ScrollView showsVerticalScrollIndicator={false}>
+			<ScrollView
+				showsVerticalScrollIndicator={false}
+				refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.lime} colors={[COLORS.lime]} />}
+			>
 				<View style={styles.feed}>
 					{rounds.length === 0
 						? (
@@ -108,7 +103,7 @@ export default function FeedScreen() {
 								<Text style={styles.feedEmptyText}>Cargá tu primera vuelta o seguí a tus amigos para ver las suyas acá.</Text>
 							</View>
 						)
-						: rounds.map(r => <RoundCard key={r.id} round={r} />)
+						: rounds.map(r => <RoundCard key={r.id} round={r} onDeleted={id => setRounds(prev => prev.filter(x => x.id !== id))} />)
 					}
 				</View>
 			</ScrollView>

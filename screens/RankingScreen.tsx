@@ -3,9 +3,7 @@ import { SafeAreaView as SafeAreaViewCtx } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, query, where, orderBy, onSnapshot, Timestamp } from 'firebase/firestore';
-import type { RoundDoc } from '../firebase/types';
+import { type Round, getPublicRoundsSince } from '../services/rounds';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a',
@@ -15,7 +13,7 @@ const COLORS = {
 
 const MEDAL: Record<number, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
-type Entry = { pos: number; round: RoundDoc; isMe: boolean };
+type Entry = { pos: number; round: Round; isMe: boolean };
 
 function Avatar({ initials, size = 40 }: { initials: string; size?: number }) {
   return (
@@ -45,35 +43,28 @@ function PodiumCard({ entry }: { entry: Entry }) {
   );
 }
 
-function formatFecha(ts: any): string {
-  if (!ts?.toDate) return '';
-  return ts.toDate().toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+function formatFecha(d: Date): string {
+  return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
 
 export default function RankingScreen() {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [rounds, setRounds] = useState<RoundDoc[]>([]);
+  const [rounds, setRounds] = useState<Round[]>([]);
   const now = new Date();
   const mes = now.toLocaleString('es', { month: 'long' });
 
   useEffect(() => {
-    const inicioMes = Timestamp.fromDate(new Date(now.getFullYear(), now.getMonth(), 1));
-    const q = query(
-      collection(db, 'rounds'),
-      where('visibility', '==', 'public'),
-      where('date', '>=', inicioMes),
-      orderBy('date', 'desc'),
-    );
-    return onSnapshot(q, snap => {
-      setRounds(snap.docs.map(d => d.data() as RoundDoc));
-      setLoading(false);
-    }, () => setLoading(false));
+    const inicioMes = new Date(now.getFullYear(), now.getMonth(), 1);
+    getPublicRoundsSince(inicioMes)
+      .then(setRounds)
+      .catch(e => console.error('No se pudo cargar el ranking', e))
+      .finally(() => setLoading(false));
   }, []);
 
   // Mejor ronda de cada jugador este mes, ordenadas por score.
-  const mejorPorJugador = new Map<string, RoundDoc>();
+  const mejorPorJugador = new Map<string, Round>();
   rounds.forEach(r => {
     const actual = mejorPorJugador.get(r.userId);
     if (!actual || r.totalScore < actual.totalScore) mejorPorJugador.set(r.userId, r);
