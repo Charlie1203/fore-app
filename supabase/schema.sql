@@ -62,15 +62,6 @@ end $$;
 create trigger profiles_touch before update on public.profiles
 	for each row execute function public.touch_updated_at();
 
--- Login con @usuario: resuelve username → email ANTES de loguearse.
--- Mismo comportamiento que la colección `usernames` de Firebase.
-create function public.email_for_username(p_username text)
-returns text language sql security definer set search_path = public as $$
-	select u.email from auth.users u
-	join public.profiles p on p.id = u.id
-	where p.username = lower(p_username);
-$$;
-
 create function public.username_available(p_username text)
 returns boolean language sql security definer set search_path = public as $$
 	select not exists (select 1 from public.profiles where username = lower(p_username));
@@ -533,9 +524,9 @@ create policy "notifications_update" on public.notifications for update to authe
 	using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "notifications_delete" on public.notifications for delete to authenticated using (user_id = auth.uid());
 
--- Funciones que se llaman sin estar logueado (pantalla de login/registro).
-revoke execute on function public.email_for_username(text) from public;
-grant execute on function public.email_for_username(text) to anon, authenticated;
+-- Se llama sin estar logueado (pantalla de registro, mientras tipea el @usuario).
+-- El login con @usuario NO resuelve el email desde la app: lo hace la Edge Function
+-- supabase/functions/login-username, así el email nunca sale del servidor.
 grant execute on function public.username_available(text) to anon, authenticated;
 
 -- =====================================================================
