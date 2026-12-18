@@ -4,7 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 import { getFollowList } from '../services/follows';
 
 const COLORS = {
@@ -30,12 +30,12 @@ function Avatar({ initials, photoURL, size = 42 }: { initials: string; photoURL?
 export default function FollowListScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const uid: string = route.params.uid;
   const mode: Mode = route.params.mode;
   const title: string = route.params.title ?? (mode === 'followers' ? 'Seguidores' : 'Siguiendo');
 
-  const [users, setUsers] = useState<UserDoc[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -48,8 +48,8 @@ export default function FollowListScreen() {
     return () => { cancelled = true; };
   }, [uid, mode]);
 
-  const abrirPerfil = (u: UserDoc) => {
-    if (u.uid === firebaseUser?.uid) {
+  const abrirPerfil = (u: AppUser) => {
+    if (u.uid === userId) {
       navigation.navigate('Tabs', { screen: 'Perfil' });
     } else {
       navigation.navigate('PerfilUsuario', { viewUser: { uid: u.uid, name: u.displayName, initials: initialsOf(u.displayName), bg: COLORS.lime, color: '#0f0f0f', handicap: u.handicap ?? undefined } });

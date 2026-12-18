@@ -16,7 +16,7 @@ import {
 import { type Tournament, estadoDeTorneo, joinTournament, getGroupTournaments } from '../services/tournaments';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import { listUsers } from '../services/profiles';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 import { formatFechaTorneo } from './TorneosScreen';
 import DismissKeyboard from '../components/DismissKeyboard';
 
@@ -121,14 +121,14 @@ function Avatar({ initials, photoURL, bg, color, size = 42 }: { initials: string
 
 function CommentsSheet({ visible, onClose, count, postId, onCommentAdded }: { visible: boolean; onClose: () => void; count: number; postId: string; onCommentAdded: () => void }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { userId, currentUser } = useAuth();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState('');
   const [kbHeight, setKbHeight] = useState(0);
   const [comments, setComments] = useState<GroupComment[]>([]);
   const [sending, setSending] = useState(false);
 
-  const myInitials = (userDoc?.displayName ?? '??').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const myInitials = (currentUser?.displayName ?? '??').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -150,11 +150,11 @@ function CommentsSheet({ visible, onClose, count, postId, onCommentAdded }: { vi
 
   const enviar = async () => {
     const value = text.trim();
-    if (!value || !firebaseUser || sending) return;
+    if (!value || !userId || sending) return;
     setSending(true);
     setText('');
     try {
-      await addGroupPostComment(postId, firebaseUser.uid, value);
+      await addGroupPostComment(postId, userId, value);
       setComments(await getGroupPostComments(postId));
       onCommentAdded();
     } catch {
@@ -190,7 +190,7 @@ function CommentsSheet({ visible, onClose, count, postId, onCommentAdded }: { vi
           )) : <Text style={styles.commentsEmpty}>Sin comentarios todavía. ¡Sé el primero!</Text>}
         </ScrollView>
         <View style={[styles.commentInput, { paddingBottom: kbHeight > 0 ? kbHeight + 12 : 12 + insets.bottom }]}>
-          <Avatar initials={myInitials} photoURL={userDoc?.photoURL} bg={COLORS.lime} color="#0f0f0f" size={32} />
+          <Avatar initials={myInitials} photoURL={currentUser?.photoURL} bg={COLORS.lime} color="#0f0f0f" size={32} />
           <TextInput
             style={styles.commentTextInput}
             placeholder="Comentar..."
@@ -215,7 +215,7 @@ function CommentsSheet({ visible, onClose, count, postId, onCommentAdded }: { vi
 // ─── Post Cards ───────────────────────────────────────────────────────────────
 
 function PostActions({ groupId, post, onComment }: { groupId: string; post: Post; onComment: () => void }) {
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [isLiked, setIsLiked] = useState(false);
   const [likes, setLikes] = useState(post.likes);
   const [busy, setBusy] = useState(false);
@@ -223,20 +223,20 @@ function PostActions({ groupId, post, onComment }: { groupId: string; post: Post
   useEffect(() => { setLikes(post.likes); }, [post.likes]);
 
   useEffect(() => {
-    if (!firebaseUser) return;
-    isGroupPostLiked(post.id, firebaseUser.uid).then(setIsLiked).catch(() => {});
-  }, [post.id, firebaseUser?.uid]);
+    if (!userId) return;
+    isGroupPostLiked(post.id, userId).then(setIsLiked).catch(() => {});
+  }, [post.id, userId]);
 
   const toggleLike = async () => {
-    if (!firebaseUser || busy) return;
+    if (!userId || busy) return;
     // Optimista: el ícono y el contador cambian al toque, no esperan al servidor.
     const wasLiked = isLiked;
     setIsLiked(!wasLiked);
     setLikes(n => n + (wasLiked ? -1 : 1));
     setBusy(true);
     try {
-      if (wasLiked) await unlikeGroupPost(post.id, firebaseUser.uid);
-      else await likeGroupPost(post.id, firebaseUser.uid);
+      if (wasLiked) await unlikeGroupPost(post.id, userId);
+      else await likeGroupPost(post.id, userId);
     } catch {
       setIsLiked(wasLiked);
       setLikes(n => n + (wasLiked ? 1 : -1));
@@ -336,8 +336,8 @@ function PostComposer({ visible, onClose, onPublish }: {
   onClose: () => void;
   onPublish: (text: string, photos: string[]) => Promise<void>;
 }) {
-  const { userDoc } = useAuth();
-  const myInitials = (userDoc?.displayName ?? '??').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const { currentUser } = useAuth();
+  const myInitials = (currentUser?.displayName ?? '??').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -401,7 +401,7 @@ function PostComposer({ visible, onClose, onPublish }: {
           </View>
 
           <View style={styles.composerBody}>
-            <Avatar initials={myInitials} photoURL={userDoc?.photoURL} bg="#2a1a3a" color="#b070e0" size={38} />
+            <Avatar initials={myInitials} photoURL={currentUser?.photoURL} bg="#2a1a3a" color="#b070e0" size={38} />
             <TextInput
               style={styles.composerInput}
               placeholder="¿Qué pasó en la cancha?"
@@ -465,7 +465,7 @@ function GroupSettingsMenu({ visible, onClose, onEdit, onDelete }: { visible: bo
 
 function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isMember: boolean; onBack: () => void; onChanged: () => void }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser, userDoc } = useAuth();
+  const { userId, currentUser } = useAuth();
   const [tab, setTab] = useState(0);
   const [showComposer, setShowComposer] = useState(false);
   const [posts, setPosts] = useState<GroupPost[]>([]);
@@ -479,7 +479,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
 
   const pagerRef = useRef<PagerView>(null);
   const tabRef = useRef(0);
-  const soyAdminDelGrupo = members.find(m => m.uid === firebaseUser?.uid)?.role === 'admin';
+  const soyAdminDelGrupo = members.find(m => m.uid === userId)?.role === 'admin';
 
   const onEliminarGrupo = () => {
     Alert.alert('Eliminar grupo', `¿Seguro que querés eliminar ${group.name}? Esta acción no se puede deshacer.`, [
@@ -501,10 +501,10 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   };
 
   const onUnirseATorneo = async (torneoId: string) => {
-    if (!firebaseUser || joiningTorneoId) return;
+    if (!userId || joiningTorneoId) return;
     setJoiningTorneoId(torneoId);
     try {
-      await joinTournament(torneoId, firebaseUser.uid);
+      await joinTournament(torneoId, userId);
       await cargarTorneos();
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al torneo. Probá de nuevo.');
@@ -544,10 +544,10 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   };
 
   const handleJoin = async () => {
-    if (!firebaseUser || joining) return;
+    if (!userId || joining) return;
     setJoining(true);
     try {
-      await joinGroup(group.id, firebaseUser.uid);
+      await joinGroup(group.id, userId);
       onChanged(); // el padre recarga "mis grupos" y con eso isMember
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al grupo. Probá de nuevo.');
@@ -563,7 +563,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
     setRemovingUid(uid);
     try {
       await removeMemberFromGroup(group.id, uid);
-      if (uid === firebaseUser?.uid) { onBack(); onChanged(); }
+      if (uid === userId) { onBack(); onChanged(); }
       else await cargarMiembros();
     } catch {
       Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
@@ -575,7 +575,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   const confirmarSalir = () => {
     Alert.alert('Salir del grupo', `¿Seguro que querés salir de ${group.name}?`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Salir', style: 'destructive', onPress: () => firebaseUser && eliminarMiembro(firebaseUser.uid) },
+      { text: 'Salir', style: 'destructive', onPress: () => userId && eliminarMiembro(userId) },
     ]);
   };
 
@@ -587,8 +587,8 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
   };
 
   const publicar = async (text: string, photoUris: string[]) => {
-    if (!firebaseUser) return;
-    await createGroupPost(group.id, firebaseUser.uid, text, photoUris);
+    if (!userId) return;
+    await createGroupPost(group.id, userId, text, photoUris);
     await cargarPosts();
   };
 
@@ -706,8 +706,8 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
             {torneos.length === 0 ? (
               <Text style={styles.emptyTabText}>Todavía no hay torneos en este grupo.</Text>
             ) : torneos.map(t => {
-              const estado = estadoDeTorneo(t.roundDates, t.roundsWithScores, firebaseUser ? t.roundsPlayedBy[firebaseUser.uid] ?? 0 : 0, t.finalizedManually);
-              const soyParticipante = !!firebaseUser && t.participantUids.includes(firebaseUser.uid);
+              const estado = estadoDeTorneo(t.roundDates, t.roundsWithScores, userId ? t.roundsPlayedBy[userId] ?? 0 : 0, t.finalizedManually);
+              const soyParticipante = !!userId && t.participantUids.includes(userId);
               return (
                 <TouchableOpacity key={t.id} style={styles.torneoRow} onPress={() => navigation.navigate('TorneoDetail', { torneoId: t.id })}>
                   <View style={[styles.torneoEstadoDot, estado === 'próximo' ? styles.torneoEstadoDotNext : styles.torneoEstadoDotDone]} />
@@ -754,7 +754,7 @@ function GroupDetail({ group, isMember, onBack, onChanged }: { group: Group; isM
               ? <Text style={styles.emptyTabText}>{isMember || group.type === 'club' ? 'Sin participantes todavía.' : 'Unite al grupo para ver los participantes.'}</Text>
               : members.map(m => {
                   const initials = m.displayName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-                  const esYo = m.uid === firebaseUser?.uid;
+                  const esYo = m.uid === userId;
                   return (
                     <TouchableOpacity
                       key={m.uid}
@@ -827,24 +827,24 @@ function GroupRow({ group, isMember, onPress }: { group: Group; isMember: boolea
   );
 }
 
-function PlayerRow({ user }: { user: UserDoc }) {
+function PlayerRow({ user }: { user: AppUser }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const initials = user.displayName.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
   useEffect(() => {
-    if (!firebaseUser) return;
-    isFollowing(firebaseUser.uid, user.uid).then(setFollowing).catch(() => {});
-  }, [firebaseUser?.uid, user.uid]);
+    if (!userId) return;
+    isFollowing(userId, user.uid).then(setFollowing).catch(() => {});
+  }, [userId, user.uid]);
 
   const toggleFollow = async () => {
-    if (!firebaseUser || busy) return;
+    if (!userId || busy) return;
     setBusy(true);
     try {
-      if (following) await unfollowUser(firebaseUser.uid, user.uid);
-      else await followUser(firebaseUser.uid, user.uid);
+      if (following) await unfollowUser(userId, user.uid);
+      else await followUser(userId, user.uid);
       setFollowing(!following);
     } catch {
       Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
@@ -885,12 +885,12 @@ function PlayerRow({ user }: { user: UserDoc }) {
 
 export default function SearchScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [myGroups, setMyGroups] = useState<Group[]>([]);
   const [clubs, setClubs] = useState<Group[]>([]);
-  const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
+  const [usuarios, setUsuarios] = useState<AppUser[]>([]);
 
   // Jugadores registrados (hasta 200 por ahora).
   useEffect(() => {
@@ -902,15 +902,15 @@ export default function SearchScreen() {
   // Mis grupos (privados y clubes a los que me sumé) + clubes públicos para descubrir.
   // Se recarga al volver a la pestaña y cuando el detalle avisa que algo cambió.
   const cargarGrupos = useCallback(async () => {
-    if (!firebaseUser) { setMyGroups([]); return; }
+    if (!userId) { setMyGroups([]); return; }
     try {
-      const [mine, clubList] = await Promise.all([getMyGroups(firebaseUser.uid), getClubGroups()]);
+      const [mine, clubList] = await Promise.all([getMyGroups(userId), getClubGroups()]);
       setMyGroups(mine);
       setClubs(clubList);
     } catch (e) {
       console.error('No se pudieron cargar los grupos', e);
     }
-  }, [firebaseUser?.uid]);
+  }, [userId]);
 
   useFocusEffect(useCallback(() => { cargarGrupos(); }, [cargarGrupos]));
 
@@ -920,7 +920,7 @@ export default function SearchScreen() {
   const q = search.toLowerCase();
   const filteredGroups = allGroups.filter(g => g.name.toLowerCase().includes(q));
   const filteredPlayers = usuarios.filter(u =>
-    u.uid !== firebaseUser?.uid &&
+    u.uid !== userId &&
     (u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
   );
   const isSearching = search.length > 0;

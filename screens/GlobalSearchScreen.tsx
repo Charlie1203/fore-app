@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 import { listUsers } from '../services/profiles';
 
 const COLORS = {
@@ -32,9 +32,9 @@ function initialsOf(name: string): string {
 
 export default function GlobalSearchScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [query, setQuery] = useState('');
-  const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
+  const [usuarios, setUsuarios] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export default function GlobalSearchScreen() {
       .finally(() => setLoading(false));
   }, []);
 
-  const otros = usuarios.filter(u => u.uid !== firebaseUser?.uid);
+  const otros = usuarios.filter(u => u.uid !== userId);
 
   const filteredUsers = query.length > 0
     ? otros.filter(u =>

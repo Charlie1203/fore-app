@@ -161,24 +161,24 @@ function TorneosEnCursoCarrusel({ torneos, misRoundsPlayed, onOpen }: { torneos:
 
 export default function TorneosScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [torneos, setTorneos] = useState<Tournament[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Se recarga cada vez que se vuelve a la pestaña (después de crear, unirse o cargar una tarjeta).
   useFocusEffect(useCallback(() => {
-    if (!firebaseUser) return;
+    if (!userId) return;
     let cancelled = false;
-    getMyTournaments(firebaseUser.uid)
+    getMyTournaments(userId)
       .then(list => { if (!cancelled) setTorneos(list); })
       .catch(e => console.error('No se pudieron cargar los torneos', e))
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [firebaseUser?.uid]));
+  }, [userId]));
 
   // "Finalizado" es personal (ver estadoDeTorneo): cuántas rondas cargué yo en cada torneo.
   const misRoundsPlayed: Record<string, number> = Object.fromEntries(
-    torneos.map(t => [t.id, firebaseUser ? t.roundsPlayedBy[firebaseUser.uid] ?? 0 : 0])
+    torneos.map(t => [t.id, userId ? t.roundsPlayedBy[userId] ?? 0 : 0])
   );
 
   const estadoPara = (t: Tournament) => estadoDeTorneo(t.roundDates, t.roundsWithScores, misRoundsPlayed[t.id] ?? 0, t.finalizedManually);

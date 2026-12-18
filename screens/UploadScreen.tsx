@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import type { HoleResult } from '../firebase/types';
+import type { HoleResult } from '../supabase/types';
 import { createRound, getUserRounds } from '../services/rounds';
 import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
@@ -65,7 +65,7 @@ function StepCancha({ club, course, onNext }: {
   club: string; course: string;
   onNext: (club: string, course: string) => void;
 }) {
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [selectedClub, setSelectedClub] = useState<string | null>(club || null);
   const [selectedCourse, setSelectedCourse] = useState<string | null>(course || null);
   const [search, setSearch] = useState('');
@@ -73,8 +73,8 @@ function StepCancha({ club, course, onNext }: {
   const [loadingRecientes, setLoadingRecientes] = useState(true);
 
   useEffect(() => {
-    if (!firebaseUser) { setLoadingRecientes(false); return; }
-    getUserRounds(firebaseUser.uid, 15).then(rounds => {
+    if (!userId) { setLoadingRecientes(false); return; }
+    getUserRounds(userId, 15).then(rounds => {
       const seen = new Set<string>();
       const list: { club: string; course: string }[] = [];
       rounds.forEach(r => {
@@ -84,7 +84,7 @@ function StepCancha({ club, course, onNext }: {
       });
       setRecientes(list);
     }).catch(() => {}).finally(() => setLoadingRecientes(false));
-  }, [firebaseUser?.uid]);
+  }, [userId]);
 
   const filtered = search.length > 0 ? CLUBS.filter(c => c.name.toLowerCase().includes(search.toLowerCase())) : [];
   const clubData = CLUBS.find(c => c.name === selectedClub);
@@ -250,7 +250,7 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   scores: number[]; holesPlayed: 9 | 18; club: string; course: string; saving: boolean;
   onDone: (opts: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => void;
 }) {
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [shareOnFeed, setShareOnFeed] = useState(false);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
@@ -262,19 +262,19 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   const [loadingRoundsFor, setLoadingRoundsFor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!firebaseUser) return;
-    getMyTournaments(firebaseUser.uid)
+    if (!userId) return;
+    getMyTournaments(userId)
       // el cierre por progreso propio es personal, no oculta el torneo para quien todavía tiene rondas por cargar
       .then(torneos => setTorneosActivos(torneos.filter(t => !t.finalizedManually)))
       .catch(() => {});
-  }, [firebaseUser?.uid]);
+  }, [userId]);
 
   const toggleTorneoExpand = async (t: Tournament) => {
     if (expandedTorneoId === t.id) { setExpandedTorneoId(null); return; }
     setExpandedTorneoId(t.id);
-    if (!(t.id in roundsLoadedByTorneo) && firebaseUser) {
+    if (!(t.id in roundsLoadedByTorneo) && userId) {
       setLoadingRoundsFor(t.id);
-      const cargadas = await getMyLoadedRoundIndexes(t.id, firebaseUser.uid).catch(() => [] as number[]);
+      const cargadas = await getMyLoadedRoundIndexes(t.id, userId).catch(() => [] as number[]);
       setRoundsLoadedByTorneo(prev => ({ ...prev, [t.id]: cargadas }));
       setLoadingRoundsFor(null);
     }
@@ -457,7 +457,7 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
 
 export default function UploadScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [step, setStep] = useState<Step>(1);
   const [club, setClub] = useState('');
   const [course, setCourse] = useState('');
@@ -483,7 +483,7 @@ export default function UploadScreen() {
   };
 
   const guardarRonda = async (holes: 9 | 18, { photos, shareOnFeed, caption, selecciones }: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => {
-    if (!firebaseUser) return;
+    if (!userId) return;
     setSaving(true);
     try {
       const jugados = scores.slice(0, holes);
@@ -504,7 +504,7 @@ export default function UploadScreen() {
       // El autor no se copia en la ronda (se trae con un join al mostrarla), y el
       // contador de rondas del perfil se calcula solo: no hay nada más que actualizar.
       const roundId = await createRound({
-        userId: firebaseUser.uid,
+        userId: userId,
         courseName: course,
         clubName: club,
         holes: holeResults,
@@ -516,7 +516,7 @@ export default function UploadScreen() {
         visibility: shareOnFeed ? 'public' : 'private',
       });
       // La tarjeta no se copia al torneo: se vincula la ronda real y el leaderboard la lee de ahí.
-      await linkRoundToTournaments(selecciones, firebaseUser.uid, roundId);
+      await linkRoundToTournaments(selecciones, userId, roundId);
 
       reset();
       navigation.navigate('Inicio', shareOnFeed ? { showSuccess: Date.now() } : {});

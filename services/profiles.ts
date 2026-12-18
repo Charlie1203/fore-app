@@ -1,7 +1,6 @@
 import { supabase } from '../supabase/client';
 import { uploadImage } from './storage';
-import type { Profile, ProfileStats, ProfileUpdate } from '../supabase/types';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser, Profile, ProfileStats, ProfileUpdate } from '../supabase/types';
 
 export async function getProfile(id: string): Promise<Profile | null> {
 	const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
@@ -20,10 +19,10 @@ export async function getProfileStats(id: string): Promise<ProfileStats | null> 
  * invitar a torneo). Cada pantalla filtra por nombre/usuario en el teléfono.
  * Cuando haya muchos usuarios conviene pasar a una búsqueda del lado del servidor.
  */
-export async function listUsers(max = 200): Promise<UserDoc[]> {
+export async function listUsers(max = 200): Promise<AppUser[]> {
 	const { data, error } = await supabase.from('profiles').select('*').order('display_name').limit(max);
 	if (error) throw error;
-	return data.map(p => toLegacyUserDoc(p, null, ''));
+	return data.map(p => toAppUser(p, null));
 }
 
 export async function updateProfile(id: string, patch: ProfileUpdate): Promise<void> {
@@ -43,29 +42,20 @@ export async function uploadAvatar(userId: string, localUri: string): Promise<st
 	return url;
 }
 
-/**
- * Puente temporal mientras dura la migración: las pantallas que todavía no se
- * pasaron a Supabase leen un UserDoc con la forma vieja de Firebase. Se borra
- * cuando la última pantalla deje de usar UserDoc.
- */
-export function toLegacyUserDoc(profile: Profile, stats: ProfileStats | null, email: string): UserDoc {
+/** Arma el usuario que usan las pantallas a partir del perfil y sus contadores. */
+export function toAppUser(profile: Profile, stats: ProfileStats | null): AppUser {
 	return {
 		uid: profile.id,
 		username: profile.username,
 		displayName: profile.display_name,
-		email,
 		photoURL: profile.photo_url,
 		matricula: profile.matricula,
 		handicap: profile.handicap,
 		club: profile.club,
-		clubId: null,
 		bio: profile.bio,
 		followersCount: stats?.followers_count ?? 0,
 		followingCount: stats?.following_count ?? 0,
 		roundsCount: stats?.rounds_count ?? 0,
 		bestScore: stats?.best_score ?? null,
-		provider: 'password',
-		createdAt: null as unknown as UserDoc['createdAt'],
-		updatedAt: null as unknown as UserDoc['updatedAt'],
 	};
 }

@@ -111,7 +111,7 @@ const MODALIDAD_INFO: Record<string, { icon: string; desc: string }> = {
 
 function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
   const modalidadInfo = MODALIDAD_INFO[torneo.modality] ?? { icon: 'trophy-outline', desc: '' };
   const [removingUid, setRemovingUid] = useState<string | null>(null);
@@ -132,7 +132,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
   const confirmarSalir = () => {
     Alert.alert('Salir del torneo', `¿Seguro que querés salir de ${torneo.name}?`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Salir', style: 'destructive', onPress: () => firebaseUser && quitarParticipante(firebaseUser.uid) },
+      { text: 'Salir', style: 'destructive', onPress: () => userId && quitarParticipante(userId) },
     ]);
   };
 
@@ -157,7 +157,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
         onBack={() => navigation.goBack()}
         badge={<View style={styles.estadoBadge}><Text style={styles.estadoBadgeText}>Próximo</Text></View>}
         settingsMenu={settingsMenu}
-        busy={isAdmin ? deleting : removingUid === firebaseUser?.uid}
+        busy={isAdmin ? deleting : removingUid === userId}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={styles.infoCard}>
@@ -202,7 +202,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
           )}
         </View>
         {participantes.map(p => {
-          const esYo = p.uid === firebaseUser?.uid;
+          const esYo = p.uid === userId;
           return (
             <TouchableOpacity
               key={p.uid}
@@ -400,7 +400,7 @@ function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { round
 
 function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
@@ -426,10 +426,10 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Abandonar', style: 'destructive', onPress: async () => {
-          if (!firebaseUser) return;
+          if (!userId) return;
           setLeaving(true);
           try {
-            await removeParticipantFromTournament(torneo.id, firebaseUser.uid);
+            await removeParticipantFromTournament(torneo.id, userId);
             await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
@@ -518,7 +518,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
 
 function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipante, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; onDelete: () => void; deleting: boolean }) {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
@@ -544,10 +544,10 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Abandonar', style: 'destructive', onPress: async () => {
-          if (!firebaseUser) return;
+          if (!userId) return;
           setLeaving(true);
           try {
-            await removeParticipantFromTournament(torneo.id, firebaseUser.uid);
+            await removeParticipantFromTournament(torneo.id, userId);
             await recargar();
           } catch {
             Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
@@ -638,7 +638,7 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
 export default function TorneoDetailScreen() {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const torneoId: string = route.params.torneoId;
 
   const [torneo, setTorneo] = useState<Tournament | null>(null);
@@ -672,16 +672,16 @@ export default function TorneoDetailScreen() {
     );
   }
 
-  const isAdmin = torneo.createdBy === firebaseUser?.uid;
-  const isParticipante = !!firebaseUser && torneo.participantUids.includes(firebaseUser.uid);
-  const misRoundsPlayed = participantes.find(p => p.uid === firebaseUser?.uid)?.roundsPlayed ?? 0;
+  const isAdmin = torneo.createdBy === userId;
+  const isParticipante = !!userId && torneo.participantUids.includes(userId);
+  const misRoundsPlayed = participantes.find(p => p.uid === userId)?.roundsPlayed ?? 0;
   const estado = estadoDeTorneo(torneo.roundDates, torneo.roundsWithScores, misRoundsPlayed, torneo.finalizedManually);
 
   const onJoin = async () => {
-    if (!firebaseUser || joining) return;
+    if (!userId || joining) return;
     setJoining(true);
     try {
-      await joinTournament(torneoId, firebaseUser.uid);
+      await joinTournament(torneoId, userId);
       await recargar();
     } catch {
       Alert.alert('Error', 'No te pudimos sumar al torneo. Probá de nuevo.');

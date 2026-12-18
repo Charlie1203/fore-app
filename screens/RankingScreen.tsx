@@ -50,7 +50,7 @@ function formatFecha(d: Date): string {
 
 export default function RankingScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [loading, setLoading] = useState(true);
   const [rounds, setRounds] = useState<Round[]>([]);
   const now = new Date();
@@ -72,7 +72,7 @@ export default function RankingScreen() {
   });
   const ranking: Entry[] = Array.from(mejorPorJugador.values())
     .sort((a, b) => a.totalScore - b.totalScore)
-    .map((round, i) => ({ pos: i + 1, round, isMe: round.userId === firebaseUser?.uid }));
+    .map((round, i) => ({ pos: i + 1, round, isMe: round.userId === userId }));
 
   const podio = ranking.slice(0, 3);
   const resto = ranking.slice(3);

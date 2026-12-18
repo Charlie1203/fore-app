@@ -143,10 +143,10 @@ function AppStack() {
 }
 
 function RootNavigator() {
-  const { firebaseUser, userDoc, loading } = useAuth();
+  const { userId, currentUser, loading } = useAuth();
 
   if (loading) return <LoadingScreen />;
-  if (!firebaseUser || !userDoc) return <AuthStack />;
+  if (!userId || !currentUser) return <AuthStack />;
   return <AppStack />;
 }
 

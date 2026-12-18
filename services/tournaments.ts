@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client';
 import { initialsOf } from './rounds';
-import type { HoleResult, TournamentModality } from '../firebase/types';
+import type { HoleResult, TournamentModality } from '../supabase/types';
 
 // Nada copiado: participantes traen su perfil por join, y las tarjetas del
 // leaderboard son las rondas reales vinculadas en tournament_rounds. Cantidad

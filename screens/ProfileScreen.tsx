@@ -10,10 +10,10 @@ import { Ionicons } from '@expo/vector-icons';
 import PagerView from 'react-native-pager-view';
 import { useAuth } from '../context/AuthContext';
 import { logout } from '../services/auth';
-import { getProfile, getProfileStats, toLegacyUserDoc, updateProfile, uploadAvatar } from '../services/profiles';
+import { getProfile, getProfileStats, toAppUser, updateProfile, uploadAvatar } from '../services/profiles';
 import { isValidUsernameFormat } from '../services/usernames';
 import * as ImagePicker from 'expo-image-picker';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 import { type Round, getUserRounds } from '../services/rounds';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
@@ -66,14 +66,14 @@ function HcpChart({ thirdKpi, roundsCount, bestScore }: { thirdKpi: { value: num
 }
 
 function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { userId, userDoc, refreshProfile } = useAuth();
+  const { userId, currentUser, refreshProfile } = useAuth();
   const insets = useSafeAreaInsets();
-  const [displayName, setDisplayName] = useState(userDoc?.displayName ?? '');
-  const [username, setUsername] = useState(userDoc?.username ?? '');
-  const [matricula, setMatricula] = useState(userDoc?.matricula ?? '');
-  const [club, setClub] = useState(userDoc?.club ?? '');
-  const [bio, setBio] = useState(userDoc?.bio ?? '');
-  const [photoURI, setPhotoURI] = useState<string | null>(userDoc?.photoURL ?? null);
+  const [displayName, setDisplayName] = useState(currentUser?.displayName ?? '');
+  const [username, setUsername] = useState(currentUser?.username ?? '');
+  const [matricula, setMatricula] = useState(currentUser?.matricula ?? '');
+  const [club, setClub] = useState(currentUser?.club ?? '');
+  const [bio, setBio] = useState(currentUser?.bio ?? '');
+  const [photoURI, setPhotoURI] = useState<string | null>(currentUser?.photoURL ?? null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -117,7 +117,7 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
     }
   };
 
-  const initials = (userDoc?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const initials = (currentUser?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -219,7 +219,7 @@ export type ViewUser = {
 };
 
 export default function ProfileScreen() {
-  const { userDoc, firebaseUser, refreshProfile } = useAuth();
+  const { currentUser, userId, refreshProfile } = useAuth();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const viewUser: ViewUser | undefined = route.params?.viewUser;
@@ -230,13 +230,13 @@ export default function ProfileScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
-  const [viewUserDoc, setViewUserDoc] = useState<UserDoc | null>(null);
+  const [viewedUser, setViewedUser] = useState<AppUser | null>(null);
   const [rounds, setRounds] = useState<Round[]>([]);
   const pagerRef = useRef<PagerView>(null);
 
   // Las políticas RLS deciden qué rondas se ven: las propias todas (incluso privadas),
   // las ajenas solo públicas o "amigos" si lo seguís. Se recarga al volver a la pantalla.
-  const targetUid = isOwnProfile ? firebaseUser?.uid : viewUser?.uid;
+  const targetUid = isOwnProfile ? userId : viewUser?.uid;
   useFocusEffect(useCallback(() => {
     if (!targetUid) { setRounds([]); return; }
     let cancelled = false;
@@ -248,36 +248,36 @@ export default function ProfileScreen() {
 
   // Trae el doc real del usuario visto para tener contadores/handicap al día, no lo que se pasó al navegar.
   useEffect(() => {
-    if (!viewUser?.uid) { setViewUserDoc(null); return; }
+    if (!viewUser?.uid) { setViewedUser(null); return; }
     let cancelled = false;
     Promise.all([getProfile(viewUser.uid), getProfileStats(viewUser.uid)])
-      .then(([p, st]) => { if (!cancelled) setViewUserDoc(p ? toLegacyUserDoc(p, st, '') : null); })
-      .catch(() => { if (!cancelled) setViewUserDoc(null); });
+      .then(([p, st]) => { if (!cancelled) setViewedUser(p ? toAppUser(p, st) : null); })
+      .catch(() => { if (!cancelled) setViewedUser(null); });
     return () => { cancelled = true; };
   }, [viewUser?.uid]);
 
   useEffect(() => {
-    if (!viewUser?.uid || !firebaseUser) return;
-    isFollowing(firebaseUser.uid, viewUser.uid).then(setFollowing).catch(() => {});
-  }, [viewUser?.uid, firebaseUser?.uid]);
+    if (!viewUser?.uid || !userId) return;
+    isFollowing(userId, viewUser.uid).then(setFollowing).catch(() => {});
+  }, [viewUser?.uid, userId]);
 
   // Después de seguir/dejar de seguir: recontar seguidores del perfil visto y
   // seguidos propios (los contadores salen de la vista profile_stats).
   const recargarContadores = async (uid: string) => {
     const [p, st] = await Promise.all([getProfile(uid), getProfileStats(uid)]);
-    if (p) setViewUserDoc(toLegacyUserDoc(p, st, ''));
+    if (p) setViewedUser(toAppUser(p, st));
     await refreshProfile();
   };
 
   const onPressFollow = async () => {
-    if (!viewUser?.uid || !firebaseUser || !userDoc || followBusy) return;
+    if (!viewUser?.uid || !userId || !currentUser || followBusy) return;
     if (following) {
       Alert.alert('Dejar de seguir', `¿Dejar de seguir a ${viewUser.name}?`, [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Dejar de seguir', style: 'destructive', onPress: async () => {
             setFollowBusy(true);
-            try { await unfollowUser(firebaseUser.uid, viewUser.uid); setFollowing(false); recargarContadores(viewUser.uid).catch(() => {}); }
+            try { await unfollowUser(userId, viewUser.uid); setFollowing(false); recargarContadores(viewUser.uid).catch(() => {}); }
             catch { Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.'); }
             finally { setFollowBusy(false); }
           },
@@ -285,7 +285,7 @@ export default function ProfileScreen() {
       ]);
     } else {
       setFollowBusy(true);
-      try { await followUser(firebaseUser.uid, viewUser.uid); setFollowing(true); recargarContadores(viewUser.uid).catch(() => {}); }
+      try { await followUser(userId, viewUser.uid); setFollowing(true); recargarContadores(viewUser.uid).catch(() => {}); }
       catch { Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.'); }
       finally { setFollowBusy(false); }
     }
@@ -300,33 +300,33 @@ export default function ProfileScreen() {
 
   const initials = viewUser
     ? viewUser.initials
-    : (userDoc?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+    : (currentUser?.displayName ?? '??').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const displayUser = viewUser
     ? {
         // El nombre del perfil cargado es el actual; el que vino al navegar puede ser viejo.
-        name: viewUserDoc?.displayName ?? viewUser.name,
-        photoURL: viewUserDoc?.photoURL ?? null,
+        name: viewedUser?.displayName ?? viewUser.name,
+        photoURL: viewedUser?.photoURL ?? null,
         initials,
-        username: viewUserDoc ? '@' + viewUserDoc.username : '',
-        club: viewUserDoc?.club ?? 'Sin club',
-        handicap: viewUserDoc ? viewUserDoc.handicap : (viewUser.handicap ?? null),
-        rounds: viewUserDoc?.roundsCount ?? 0,
-        followers: viewUserDoc?.followersCount ?? 0,
-        following: viewUserDoc?.followingCount ?? 0,
+        username: viewedUser ? '@' + viewedUser.username : '',
+        club: viewedUser?.club ?? 'Sin club',
+        handicap: viewedUser ? viewedUser.handicap : (viewUser.handicap ?? null),
+        rounds: viewedUser?.roundsCount ?? 0,
+        followers: viewedUser?.followersCount ?? 0,
+        following: viewedUser?.followingCount ?? 0,
         avatarBg: viewUser.bg ?? COLORS.lime,
         avatarColor: viewUser.color ?? '#0f0f0f',
       }
     : {
-        name: userDoc?.displayName ?? '',
-        photoURL: userDoc?.photoURL ?? null,
+        name: currentUser?.displayName ?? '',
+        photoURL: currentUser?.photoURL ?? null,
         initials,
-        username: '@' + (userDoc?.username ?? ''),
-        club: userDoc?.club ?? 'Sin club',
-        handicap: userDoc?.handicap ?? null,
+        username: '@' + (currentUser?.username ?? ''),
+        club: currentUser?.club ?? 'Sin club',
+        handicap: currentUser?.handicap ?? null,
         // Math.max por si el contador todavía no alcanzó a las rondas cargadas antes de que existiera.
-        rounds: Math.max(userDoc?.roundsCount ?? 0, rounds.length),
-        followers: userDoc?.followersCount ?? 0,
-        following: userDoc?.followingCount ?? 0,
+        rounds: Math.max(currentUser?.roundsCount ?? 0, rounds.length),
+        followers: currentUser?.followersCount ?? 0,
+        following: currentUser?.followingCount ?? 0,
         avatarBg: COLORS.lime,
         avatarColor: '#0f0f0f',
       };
@@ -511,8 +511,8 @@ export default function ProfileScreen() {
             )}
           </View>
 
-          {isOwnProfile && !!userDoc?.bio && (
-            <Text style={styles.bio}>{userDoc.bio}</Text>
+          {isOwnProfile && !!currentUser?.bio && (
+            <Text style={styles.bio}>{currentUser.bio}</Text>
           )}
 
           <View style={styles.socialRow}>
@@ -523,7 +523,7 @@ export default function ProfileScreen() {
             <View style={styles.socialDivider} />
             <TouchableOpacity
               style={styles.socialItem}
-              onPress={() => navigation.navigate('FollowList', { uid: viewUser?.uid ?? firebaseUser?.uid, mode: 'following', title: `${displayUser.name} sigue a` })}
+              onPress={() => navigation.navigate('FollowList', { uid: viewUser?.uid ?? userId, mode: 'following', title: `${displayUser.name} sigue a` })}
             >
               <Text style={styles.socialVal}>{displayUser.following}</Text>
               <Text style={styles.socialLabel}>Siguiendo</Text>
@@ -531,7 +531,7 @@ export default function ProfileScreen() {
             <View style={styles.socialDivider} />
             <TouchableOpacity
               style={styles.socialItem}
-              onPress={() => navigation.navigate('FollowList', { uid: viewUser?.uid ?? firebaseUser?.uid, mode: 'followers', title: `Seguidores de ${displayUser.name}` })}
+              onPress={() => navigation.navigate('FollowList', { uid: viewUser?.uid ?? userId, mode: 'followers', title: `Seguidores de ${displayUser.name}` })}
             >
               <Text style={styles.socialVal}>{displayUser.followers}</Text>
               <Text style={styles.socialLabel}>Seguidores</Text>

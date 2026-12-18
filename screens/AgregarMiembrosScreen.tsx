@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { listUsers } from '../services/profiles';
 import { addMemberToGroup, getGroupMemberIds } from '../services/groups';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#222', border2: '#2a2a2a',
@@ -20,13 +20,13 @@ function initialsOf(name: string): string {
 export default function AgregarMiembrosScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const groupId: string = route.params.groupId;
   const groupName: string = route.params?.groupName ?? 'el grupo';
   const fromCreate: boolean = route.params?.fromCreate ?? false;
 
   const [search, setSearch] = useState('');
-  const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
+  const [usuarios, setUsuarios] = useState<AppUser[]>([]);
   const [memberUids, setMemberUids] = useState<string[]>([]);
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +50,7 @@ export default function AgregarMiembrosScreen() {
 
   const q = search.toLowerCase();
   const candidatos = usuarios.filter(u =>
-    u.uid !== firebaseUser?.uid &&
+    u.uid !== userId &&
     !memberUids.includes(u.uid) &&
     (u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
   );

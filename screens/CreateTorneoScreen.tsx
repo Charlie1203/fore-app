@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useAuth } from '../context/AuthContext';
-import type { TournamentModality } from '../firebase/types';
+import type { TournamentModality } from '../supabase/types';
 import { type Tournament, createTournament, updateTournament, parseLocalDate } from '../services/tournaments';
 import { type Group, getMyGroups } from '../services/groups';
 
@@ -75,7 +75,7 @@ function PickerPopup({ visible, title, onClose, children }: { visible: boolean; 
 export default function CreateTorneoScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const grupoFijoId: string | null = route.params?.grupoFijoId ?? null;
   const grupoFijoNombre: string | null = route.params?.grupoFijoNombre ?? null;
   const editing: Pick<Tournament, 'id' | 'name' | 'modality' | 'groupId' | 'groupName' | 'roundDates'> | null = route.params?.torneo ?? null;
@@ -84,9 +84,9 @@ export default function CreateTorneoScreen() {
 
   const [misGrupos, setMisGrupos] = useState<Group[]>([]);
   useEffect(() => {
-    if (!firebaseUser) return;
-    getMyGroups(firebaseUser.uid).then(setMisGrupos).catch(() => {});
-  }, [firebaseUser?.uid]);
+    if (!userId) return;
+    getMyGroups(userId).then(setMisGrupos).catch(() => {});
+  }, [userId]);
 
   const [nombre, setNombre] = useState(editing?.name ?? '');
   const [modalidad, setModalidad] = useState<string | null>(editing?.modality ?? null);
@@ -110,7 +110,7 @@ export default function CreateTorneoScreen() {
     d ? d.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: 'short' }) : 'A definir';
 
   const onSubmit = async () => {
-    if (!canCreate || !firebaseUser) return;
+    if (!canCreate || !userId) return;
     setSaving(true);
     const isoFechas = fechas.map(f => f ? toIsoDate(f) : null);
     try {
@@ -125,7 +125,7 @@ export default function CreateTorneoScreen() {
         modality: modalidad as TournamentModality,
         groupId: grupoId,
         roundDates: isoFechas,
-      }, firebaseUser.uid);
+      }, userId);
 
       if (grupoId) {
         // Torneo de grupo: no se suma a nadie automáticamente. Aparece en la pestaña

@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client';
-import { toLegacyUserDoc } from './profiles';
-import type { UserDoc } from '../firebase/types';
+import { toAppUser } from './profiles';
+import type { AppUser } from '../supabase/types';
 
 // Los contadores de seguidores/seguidos no se guardan: la vista profile_stats
 // los cuenta desde la tabla follows, así nunca quedan desincronizados.
@@ -40,7 +40,7 @@ export async function getFollowingIds(uid: string): Promise<string[]> {
  * Seguidores o seguidos de `uid`, con el perfil actual de cada uno (join a
  * profiles): nunca un nombre o foto viejos.
  */
-export async function getFollowList(uid: string, mode: 'followers' | 'following'): Promise<UserDoc[]> {
+export async function getFollowList(uid: string, mode: 'followers' | 'following'): Promise<AppUser[]> {
 	const query = mode === 'followers'
 		? supabase.from('follows').select('profile:profiles!follows_follower_id_fkey(*)').eq('following_id', uid)
 		: supabase.from('follows').select('profile:profiles!follows_following_id_fkey(*)').eq('follower_id', uid);
@@ -49,5 +49,5 @@ export async function getFollowList(uid: string, mode: 'followers' | 'following'
 	return data
 		.map((row: any) => row.profile)
 		.filter(Boolean)
-		.map((p: any) => toLegacyUserDoc(p, null, ''));
+		.map((p: any) => toAppUser(p, null));
 }

@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase/client';
-import { getProfile, getProfileStats, toLegacyUserDoc } from '../services/profiles';
-import type { Profile, ProfileStats } from '../supabase/types';
-import type { UserDoc } from '../firebase/types';
+import { getProfile, getProfileStats, toAppUser } from '../services/profiles';
+import type { AppUser, Profile, ProfileStats } from '../supabase/types';
 
 interface AuthContextValue {
 	session: Session | null;
@@ -13,10 +12,8 @@ interface AuthContextValue {
 	loading: boolean;
 	/** Volver a leer el perfil después de editarlo (nombre, foto, etc.). */
 	refreshProfile: () => Promise<void>;
-	/** @deprecated Puente de migración: usar `userId`. Se borra al terminar de migrar las pantallas. */
-	firebaseUser: { uid: string } | null;
-	/** @deprecated Puente de migración: usar `profile`. Se borra al terminar de migrar las pantallas. */
-	userDoc: UserDoc | null;
+	/** El perfil propio en la forma camelCase que usan las pantallas, con contadores. */
+	currentUser: AppUser | null;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -26,8 +23,7 @@ const AuthContext = createContext<AuthContextValue>({
 	stats: null,
 	loading: true,
 	refreshProfile: async () => {},
-	firebaseUser: null,
-	userDoc: null,
+	currentUser: null,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -77,8 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		stats,
 		loading: !sessionLoaded || !profileLoaded,
 		refreshProfile,
-		firebaseUser: userId ? { uid: userId } : null,
-		userDoc: profile ? toLegacyUserDoc(profile, stats, session?.user.email ?? '') : null,
+		currentUser: profile ? toAppUser(profile, stats) : null,
 	}), [session, userId, profile, stats, sessionLoaded, profileLoaded, refreshProfile]);
 
 	return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

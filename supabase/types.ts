@@ -25,3 +25,29 @@ export interface ProfileStats {
 }
 
 export type ProfileUpdate = Partial<Pick<Profile, 'display_name' | 'username' | 'photo_url' | 'matricula' | 'club' | 'bio'>>;
+
+// Hoyo de una tarjeta (rounds.holes es un array jsonb de estos).
+export interface HoleResult {
+	number: number;
+	score: number;
+	par: number;
+}
+
+export type TournamentModality = 'Stroke Play' | 'Stableford' | 'Match Play';
+
+// Usuario como lo usan las pantallas (camelCase), armado desde profiles +
+// la vista profile_stats con toAppUser() de services/profiles.ts.
+export interface AppUser {
+	uid: string;
+	username: string;
+	displayName: string;
+	photoURL: string | null;
+	matricula: string | null;
+	handicap: number | null; // no se edita a mano: se sincroniza a partir de la matrícula
+	club: string | null;
+	bio: string | null;
+	followersCount: number;
+	followingCount: number;
+	roundsCount: number;
+	bestScore: number | null;
+}

@@ -4,7 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import type { UserDoc } from '../firebase/types';
+import type { AppUser } from '../supabase/types';
 import { listUsers } from '../services/profiles';
 import { addParticipantToTournament } from '../services/tournaments';
 
@@ -31,14 +31,14 @@ function Avatar({ initials, photoURL, size = 42 }: { initials: string; photoURL?
 export default function InvitarJugadoresScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const torneoId: string = route.params.torneoId;
   const nombreTorneo: string = route.params?.nombreTorneo ?? 'tu torneo';
   // standalone = se abrió desde el detalle de un torneo ya creado, no desde el flujo de creación.
   const standalone: boolean = route.params?.standalone ?? false;
   const [search, setSearch] = useState('');
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
-  const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
+  const [usuarios, setUsuarios] = useState<AppUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -53,7 +53,7 @@ export default function InvitarJugadoresScreen() {
 
   const q = search.toLowerCase();
   const filtrados = usuarios.filter(u =>
-    u.uid !== firebaseUser?.uid &&
+    u.uid !== userId &&
     (u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
   );
 

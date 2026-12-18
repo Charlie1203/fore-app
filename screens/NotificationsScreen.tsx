@@ -22,17 +22,17 @@ function formatTs(d: Date): string {
 
 export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
-  const { firebaseUser } = useAuth();
+  const { userId } = useAuth();
   const [notifs, setNotifs] = useState<AppNotification[]>([]);
 
   useFocusEffect(useCallback(() => {
-    if (!firebaseUser) return;
+    if (!userId) return;
     let cancelled = false;
-    getNotifications(firebaseUser.uid)
+    getNotifications(userId)
       .then(list => { if (!cancelled) setNotifs(list); })
       .catch(e => console.error('No se pudieron cargar las notificaciones', e));
     return () => { cancelled = true; };
-  }, [firebaseUser?.uid]));
+  }, [userId]));
 
   // Optimista: se marca en pantalla al toque y se guarda en segundo plano.
   const marcar = (ids: string[]) => {

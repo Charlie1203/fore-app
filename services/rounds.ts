@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client';
 import { uploadImage } from './storage';
-import type { HoleResult } from '../firebase/types';
+import type { HoleResult } from '../supabase/types';
 
 // Ronda lista para mostrar. El autor (nombre, foto) viene con un join a
 // profiles en cada consulta: nunca se guarda copiado en la ronda, así un
