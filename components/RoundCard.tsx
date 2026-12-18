@@ -437,26 +437,27 @@ function PhotoGrid({ photos, onPress }: { photos: string[]; onPress: (index: num
 }
 
 function PhotoLightbox({ visible, photos, initialIndex, onClose }: { visible: boolean; photos: string[]; initialIndex: number; onClose: () => void }) {
-	// Con zoom no se pasa de foto: el dedo mueve la foto agrandada.
-	const [zoomed, setZoomed] = useState(false);
+	const [index, setIndex] = useState(initialIndex);
+	useEffect(() => { if (visible) setIndex(initialIndex); }, [visible, initialIndex]);
 	if (!visible) return null;
+	const actual = Math.min(index, photos.length - 1);
+	// Una foto a la vez: la propia foto maneja zoom, deslizar para pasar y deslizar abajo para cerrar.
+	const pasar = (dir: 1 | -1) => {
+		const nuevo = actual + dir;
+		if (nuevo < 0 || nuevo >= photos.length) return false;
+		setIndex(nuevo);
+		return true;
+	};
 	return (
 		<Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
 			<View style={styles.lightboxOverlay}>
+				<ZoomableImage uri={photos[actual]} width={SCREEN_W} height={SCREEN_H} onSwipe={pasar} onClose={onClose} />
 				<TouchableOpacity style={styles.lightboxClose} onPress={onClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
 					<Ionicons name="close" size={28} color="#fff" />
 				</TouchableOpacity>
-				<ScrollView
-					horizontal
-					pagingEnabled
-					scrollEnabled={!zoomed}
-					showsHorizontalScrollIndicator={false}
-					contentOffset={{ x: initialIndex * SCREEN_W, y: 0 }}
-				>
-					{photos.map((uri, i) => (
-						<ZoomableImage key={i} uri={uri} width={SCREEN_W} height={SCREEN_H} onZoomChange={setZoomed} />
-					))}
-				</ScrollView>
+				{photos.length > 1 && (
+					<Text style={styles.lightboxCount}>{actual + 1} / {photos.length}</Text>
+				)}
 			</View>
 		</Modal>
 	);
@@ -682,4 +683,5 @@ const styles = StyleSheet.create({
 	photoGridOverlayNum: { fontSize: 22, fontWeight: '800', color: COLORS.white },
 	lightboxOverlay: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
 	lightboxClose: { position: 'absolute', top: 50, right: 20, zIndex: 10 },
+	lightboxCount: { position: 'absolute', top: 56, alignSelf: 'center', color: '#fff', fontSize: 14, fontWeight: '600' },
 });
