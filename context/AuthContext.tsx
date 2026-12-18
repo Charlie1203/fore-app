@@ -1,52 +1,87 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../supabase/client';
+import { getProfile, getProfileStats, toLegacyUserDoc } from '../services/profiles';
+import type { Profile, ProfileStats } from '../supabase/types';
 import type { UserDoc } from '../firebase/types';
 
 interface AuthContextValue {
-	firebaseUser: User | null;
-	userDoc: UserDoc | null;
+	session: Session | null;
+	userId: string | null;
+	profile: Profile | null;
+	stats: ProfileStats | null;
 	loading: boolean;
+	/** Volver a leer el perfil después de editarlo (nombre, foto, etc.). */
+	refreshProfile: () => Promise<void>;
+	/** @deprecated Puente de migración: usar `userId`. Se borra al terminar de migrar las pantallas. */
+	firebaseUser: { uid: string } | null;
+	/** @deprecated Puente de migración: usar `profile`. Se borra al terminar de migrar las pantallas. */
+	userDoc: UserDoc | null;
 }
 
 const AuthContext = createContext<AuthContextValue>({
+	session: null,
+	userId: null,
+	profile: null,
+	stats: null,
+	loading: true,
+	refreshProfile: async () => {},
 	firebaseUser: null,
 	userDoc: null,
-	loading: true,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-	const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-	const [userDoc, setUserDoc] = useState<UserDoc | null>(null);
-	const [loading, setLoading] = useState(true);
+	const [session, setSession] = useState<Session | null>(null);
+	const [sessionLoaded, setSessionLoaded] = useState(false);
+	const [profile, setProfile] = useState<Profile | null>(null);
+	const [stats, setStats] = useState<ProfileStats | null>(null);
+	const [profileLoaded, setProfileLoaded] = useState(false);
 
 	useEffect(() => {
-		const unsubAuth = onAuthStateChanged(auth, (u) => {
-			setFirebaseUser(u);
-			if (!u) {
-				setUserDoc(null);
-				setLoading(false);
-			}
+		supabase.auth.getSession().then(({ data }) => {
+			setSession(data.session);
+			setSessionLoaded(true);
 		});
-		return unsubAuth;
+		// No llamar a supabase adentro de este callback (puede trabarse el lock de auth):
+		// el perfil se carga en el efecto de abajo, que depende de userId.
+		const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+		return () => sub.subscription.unsubscribe();
 	}, []);
 
-	useEffect(() => {
-		if (!firebaseUser) return;
-		const ref = doc(db, 'users', firebaseUser.uid);
-		const unsubDoc = onSnapshot(ref, (snap) => {
-			setUserDoc(snap.exists() ? (snap.data() as UserDoc) : null);
-			setLoading(false);
-		});
-		return unsubDoc;
-	}, [firebaseUser]);
+	const userId = session?.user.id ?? null;
 
-	return (
-		<AuthContext.Provider value={{ firebaseUser, userDoc, loading }}>
-			{children}
-		</AuthContext.Provider>
-	);
+	const refreshProfile = useCallback(async () => {
+		if (!userId) return;
+		const [p, s] = await Promise.all([getProfile(userId), getProfileStats(userId)]);
+		setProfile(p);
+		setStats(s);
+	}, [userId]);
+
+	useEffect(() => {
+		if (!userId) {
+			setProfile(null);
+			setStats(null);
+			setProfileLoaded(true);
+			return;
+		}
+		setProfileLoaded(false);
+		refreshProfile()
+			.catch((e) => console.error('No se pudo cargar el perfil', e))
+			.finally(() => setProfileLoaded(true));
+	}, [userId, refreshProfile]);
+
+	const value = useMemo<AuthContextValue>(() => ({
+		session,
+		userId,
+		profile,
+		stats,
+		loading: !sessionLoaded || !profileLoaded,
+		refreshProfile,
+		firebaseUser: userId ? { uid: userId } : null,
+		userDoc: profile ? toLegacyUserDoc(profile, stats, session?.user.email ?? '') : null,
+	}), [session, userId, profile, stats, sessionLoaded, profileLoaded, refreshProfile]);
+
+	return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

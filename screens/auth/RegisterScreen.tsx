@@ -9,13 +9,15 @@ import {
 	KeyboardAvoidingView,
 	Platform,
 	ScrollView,
+	Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import AuthTextInput from '../../components/AuthTextInput';
-import { auth } from '../../firebase/config';
-import { registerWithEmail, loginWithEmail, mapAuthError } from '../../services/auth';
-import { isValidUsernameFormat, isUsernameAvailable, reserveUsernameAndCreateUser } from '../../services/usernames';
+import { registerWithEmail, mapAuthError, AuthFailure } from '../../services/auth';
+import { updateProfile } from '../../services/profiles';
+import { supabase } from '../../supabase/client';
+import { isValidUsernameFormat, isUsernameAvailable } from '../../services/usernames';
 
 const COLORS = {
 	bg: '#0f0f0f',
@@ -57,17 +59,27 @@ export default function RegisterScreen() {
 		setUsernameStatus('checking');
 		if (debounceRef.current) clearTimeout(debounceRef.current);
 		debounceRef.current = setTimeout(async () => {
-			const available = await isUsernameAvailable(usernameLower);
-			setUsernameStatus(available ? 'available' : 'taken');
+			try {
+				const available = await isUsernameAvailable(usernameLower);
+				setUsernameStatus(available ? 'available' : 'taken');
+			} catch {
+				setUsernameStatus('idle'); // sin conexión: no bloqueamos, el registro igual valida al final
+			}
 		}, 400);
 		return () => {
 			if (debounceRef.current) clearTimeout(debounceRef.current);
 		};
 	}, [username]);
 
-	const handleContinueCredentials = async () => {
+	// Paso 1: solo valida acá. La cuenta se crea al final del paso 2 junto con el
+	// perfil (un solo signUp), así nunca queda una cuenta a medio registrar.
+	const handleContinueCredentials = () => {
 		if (!email || !password || !confirmPassword) {
 			setError('Completá todos los campos.');
+			return;
+		}
+		if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+			setError('El email no es válido.');
 			return;
 		}
 		if (password !== confirmPassword) {
@@ -79,27 +91,7 @@ export default function RegisterScreen() {
 			return;
 		}
 		setError(null);
-		setLoading(true);
-		try {
-			await registerWithEmail(email.trim(), password);
-			setStep('profile');
-		} catch (e: any) {
-			if (e.code === 'auth/email-already-in-use') {
-				// Puede ser una cuenta propia de un registro anterior que quedó sin terminar
-				// (se creó en Auth pero nunca se llegó a guardar el username). Reintentamos
-				// como login con las mismas credenciales para retomar el registro donde quedó.
-				try {
-					await loginWithEmail(email.trim(), password);
-					setStep('profile');
-				} catch {
-					setError(mapAuthError('auth/email-already-in-use'));
-				}
-			} else {
-				setError(mapAuthError(e.code));
-			}
-		} finally {
-			setLoading(false);
-		}
+		setStep('profile');
 	};
 
 	const handleFinishProfile = async () => {
@@ -112,38 +104,36 @@ export default function RegisterScreen() {
 			setError('El usuario debe tener 3-20 caracteres: minúsculas, números o guión bajo.');
 			return;
 		}
-		const matriculaValue = matricula.trim() || null;
-		const user = auth.currentUser;
-		if (!user) {
-			setError('Se perdió la sesión, volvé a intentar.');
+		if (usernameStatus === 'taken') {
+			setError('Ese usuario ya está en uso, probá otro.');
 			return;
 		}
 		setError(null);
 		setLoading(true);
 		try {
-			await reserveUsernameAndCreateUser(user.uid, usernameLower, {
+			const { needsConfirmation } = await registerWithEmail({
+				email: email.trim(),
+				password,
+				username: usernameLower,
 				displayName: displayName.trim(),
-				email: user.email ?? '',
-				photoURL: user.photoURL ?? null,
-				matricula: matriculaValue,
-				handicap: null, // se completa solo cuando se sincroniza con la matrícula
-				club: null,
-				clubId: null,
-				bio: null,
-				followersCount: 0,
-				followingCount: 0,
-				roundsCount: 0,
-				bestScore: null,
-				provider: 'password',
 			});
-			// AuthContext detecta el nuevo users/{uid} vía onSnapshot y navega solo a las Tabs.
-		} catch (e: any) {
-			if (e.message === 'USERNAME_TAKEN') {
-				setError('Ese usuario ya está en uso, probá otro.');
-				setUsernameStatus('taken');
-			} else {
-				setError('No se pudo completar el registro. Probá de nuevo.');
+			const matriculaValue = matricula.trim() || null;
+			if (needsConfirmation) {
+				Alert.alert('Confirmá tu email', `Te mandamos un mail a ${email.trim()}. Tocá el link y después iniciá sesión.`);
+				navigation.navigate('Login');
+				return;
 			}
+			if (matriculaValue) {
+				const { data } = await supabase.auth.getUser();
+				if (data.user) await updateProfile(data.user.id, { matricula: matriculaValue });
+			}
+			// AuthContext detecta la sesión nueva, carga el perfil y App navega solo a las Tabs.
+		} catch (e) {
+			if (e instanceof AuthFailure && (e.code === 'user_already_exists' || e.code === 'email_exists')) {
+				setStep('credentials'); // el problema está en el email, volvemos a ese paso
+			}
+			if (e instanceof AuthFailure && e.code === 'unexpected_failure') setUsernameStatus('taken');
+			setError(mapAuthError(e));
 		} finally {
 			setLoading(false);
 		}

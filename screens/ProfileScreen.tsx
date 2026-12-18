@@ -9,9 +9,10 @@ import { Ionicons } from '@expo/vector-icons';
 import PagerView from 'react-native-pager-view';
 import { useAuth } from '../context/AuthContext';
 import { logout } from '../services/auth';
-import { doc, updateDoc, collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
-import { db, storage } from '../firebase/config';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { doc, collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase/config';
+import { getProfile, getProfileStats, toLegacyUserDoc, updateProfile, uploadAvatar } from '../services/profiles';
+import { isValidUsernameFormat } from '../services/usernames';
 import * as ImagePicker from 'expo-image-picker';
 import type { RoundDoc, UserDoc } from '../firebase/types';
 import { followDocId, followUser, unfollowUser } from '../services/follows';
@@ -64,7 +65,7 @@ function HcpChart({ thirdKpi, roundsCount, bestScore }: { thirdKpi: { value: num
 }
 
 function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { firebaseUser, userDoc } = useAuth();
+  const { userId, userDoc, refreshProfile } = useAuth();
   const insets = useSafeAreaInsets();
   const [displayName, setDisplayName] = useState(userDoc?.displayName ?? '');
   const [username, setUsername] = useState(userDoc?.username ?? '');
@@ -79,42 +80,37 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') { Alert.alert('Permiso requerido', 'Necesitamos acceso a tu galería.'); return; }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', allowsEditing: true, aspect: [1, 1], quality: 0.8 });
-    if (result.canceled || !firebaseUser) return;
-    const uri = result.assets[0].uri;
+    if (result.canceled || !userId) return;
     setUploadingPhoto(true);
     try {
-      const blob: Blob = await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.onload = () => resolve(xhr.response);
-        xhr.onerror = reject;
-        xhr.responseType = 'blob';
-        xhr.open('GET', uri, true);
-        xhr.send(null);
-      });
-      const storageRef = ref(storage, `users/${firebaseUser.uid}/avatar.jpg`);
-      await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
-      const url = await getDownloadURL(storageRef);
+      const url = await uploadAvatar(userId, result.assets[0].uri);
       setPhotoURI(url);
-      await updateDoc(doc(db, 'users', firebaseUser.uid), { photoURL: url });
-    } catch (err: any) { console.error('AVATAR UPLOAD ERROR:', JSON.stringify(err), err?.message, err?.code); Alert.alert('Error', err?.message ?? 'No se pudo subir la foto.'); }
+      await refreshProfile();
+    } catch (err: any) { console.error('AVATAR UPLOAD ERROR:', err?.message ?? err); Alert.alert('Error', 'No se pudo subir la foto.'); }
     finally { setUploadingPhoto(false); }
   };
 
   const handleSave = async () => {
-    if (!firebaseUser) return;
+    if (!userId) return;
+    const usernameLower = username.trim().toLowerCase().replace(/^@/, '');
+    if (!displayName.trim()) { Alert.alert('Falta tu nombre', 'Ingresá tu nombre.'); return; }
+    if (!isValidUsernameFormat(usernameLower)) { Alert.alert('Usuario inválido', '3-20 caracteres: minúsculas, números o _'); return; }
     setSaving(true);
     try {
-      await updateDoc(doc(db, 'users', firebaseUser.uid), {
-        displayName: displayName.trim(),
-        username: username.trim().toLowerCase().replace(/^@/, ''),
+      await updateProfile(userId, {
+        display_name: displayName.trim(),
+        username: usernameLower,
         matricula: matricula.trim() || null,
         club: club.trim() || null,
         bio: bio.trim() || null,
         // El handicap no se edita acá: se sincroniza solo a partir de la matrícula.
       });
+      await refreshProfile();
       onClose();
-    } catch (e) {
-      Alert.alert('Error', 'No se pudo guardar. Intentá de nuevo.');
+    } catch (e: any) {
+      // 23505 = unique violation de Postgres: el @usuario ya lo tiene otro.
+      if (e?.code === '23505') Alert.alert('Usuario en uso', 'Ese @usuario ya lo tiene otra persona.');
+      else Alert.alert('Error', 'No se pudo guardar. Intentá de nuevo.');
     } finally {
       setSaving(false);
     }
@@ -255,7 +251,11 @@ export default function ProfileScreen() {
   // Trae el doc real del usuario visto para tener contadores/handicap al día, no lo que se pasó al navegar.
   useEffect(() => {
     if (!viewUser?.uid) { setViewUserDoc(null); return; }
-    return onSnapshot(doc(db, 'users', viewUser.uid), snap => setViewUserDoc(snap.exists() ? snap.data() as UserDoc : null));
+    let cancelled = false;
+    Promise.all([getProfile(viewUser.uid), getProfileStats(viewUser.uid)])
+      .then(([p, st]) => { if (!cancelled) setViewUserDoc(p ? toLegacyUserDoc(p, st, '') : null); })
+      .catch(() => { if (!cancelled) setViewUserDoc(null); });
+    return () => { cancelled = true; };
   }, [viewUser?.uid]);
 
   useEffect(() => {

@@ -14,10 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import AuthTextInput from '../../components/AuthTextInput';
-import { loginWithEmail, resetPassword, mapAuthError } from '../../services/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../../firebase/config';
-import type { UsernameDoc } from '../../firebase/types';
+import { loginWithEmail, loginWithUsername, resetPassword, mapAuthError } from '../../services/auth';
 
 const COLORS = {
 	bg: '#0f0f0f',
@@ -29,17 +26,9 @@ const COLORS = {
 	red: '#e07070',
 };
 
-async function resolveEmail(input: string): Promise<string> {
-	// Si tiene @ en el medio es un email, si no es un username
-	if (input.includes('@') && input.indexOf('@') > 0) return input;
-	// Buscar el email asociado al username en usernames/{username} — es de lectura
-	// pública a propósito, porque todavía no hay sesión iniciada en este punto.
-	const username = input.replace(/^@/, '').toLowerCase();
-	const snap = await getDoc(doc(db, 'usernames', username));
-	if (!snap.exists()) throw { code: 'auth/user-not-found' };
-	const data = snap.data() as UsernameDoc;
-	if (!data.email) throw { code: 'auth/user-not-found' };
-	return data.email;
+// Si tiene @ en el medio es un email; si no, es un @usuario.
+function isEmail(input: string): boolean {
+	return input.indexOf('@') > 0;
 }
 
 export default function LoginScreen() {
@@ -58,25 +47,29 @@ export default function LoginScreen() {
 		setError(null);
 		setLoading(true);
 		try {
-			const email = await resolveEmail(identifier.trim());
-			await loginWithEmail(email, password);
-		} catch (e: any) {
-			setError(mapAuthError(e.code));
+			const input = identifier.trim();
+			if (isEmail(input)) {
+				await loginWithEmail(input, password);
+			} else {
+				await loginWithUsername(input, password);
+			}
+		} catch (e) {
+			setError(mapAuthError(e));
 		} finally {
 			setLoading(false);
 		}
 	};
 
 	const handleForgotPassword = async () => {
-		if (!identifier.includes('@')) {
+		if (!isEmail(identifier.trim())) {
 			Alert.alert('Recuperar contraseña', 'Escribí tu email arriba (no el @usuario) y volvé a tocar el link.');
 			return;
 		}
 		try {
 			await resetPassword(identifier.trim());
 			Alert.alert('Listo', `Te mandamos un mail a ${identifier.trim()} para reestablecer tu contraseña.`);
-		} catch (e: any) {
-			Alert.alert('Error', mapAuthError(e.code));
+		} catch (e) {
+			Alert.alert('Error', mapAuthError(e));
 		}
 	};
 
