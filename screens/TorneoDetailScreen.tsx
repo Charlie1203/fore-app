@@ -1,4 +1,5 @@
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Dimensions, ActivityIndicator, Alert, Modal, Image } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState, useRef, useEffect } from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -397,7 +398,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
   const [tab, setTab] = useState(0);
-  const pagerRef = useRef<ScrollView>(null);
+  const pagerRef = useRef<ScrollViewInstance>(null);
   const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipantDoc; roundIndex: number } | null>(null);
   const abrirTarjeta = (participante: TournamentParticipantDoc, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
   const [leaving, setLeaving] = useState(false);
@@ -512,7 +513,7 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
   const totalRondas = torneo.roundDates.length || 1;
   const tabs = ['General', ...Array.from({ length: totalRondas }, (_, i) => `Ronda ${i + 1}`)];
   const [tab, setTab] = useState(0);
-  const pagerRef = useRef<ScrollView>(null);
+  const pagerRef = useRef<ScrollViewInstance>(null);
   const [scorecardAbierto, setScorecardAbierto] = useState<{ participante: TournamentParticipantDoc; roundIndex: number } | null>(null);
   const abrirTarjeta = (participante: TournamentParticipantDoc, roundIndex: number) => setScorecardAbierto({ participante, roundIndex });
   const [leaving, setLeaving] = useState(false);

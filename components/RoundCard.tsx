@@ -13,6 +13,7 @@ import {
 	Keyboard,
 	Alert,
 } from "react-native";
+import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
@@ -198,8 +199,8 @@ function CommentsSheet({ visible, roundId, count, onClose }: { visible: boolean;
 	const [text, setText] = useState('');
 	const [comments, setComments] = useState<CommentDoc[]>([]);
 	const [sending, setSending] = useState(false);
-	const scrollRef = useRef<ScrollView>(null);
-	const inputRef = useRef<TextInput>(null);
+	const scrollRef = useRef<ScrollViewInstance>(null);
+	const inputRef = useRef<TextInputInstance>(null);
 	const insets = useSafeAreaInsets();
 	const [kbHeight, setKbHeight] = useState(0);
 
@@ -251,7 +252,7 @@ function CommentsSheet({ visible, roundId, count, onClose }: { visible: boolean;
 	return (
 		<Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
 			<View style={{ flex: 1, justifyContent: 'flex-end' }}>
-				<TouchableOpacity style={StyleSheet.absoluteFillObject} activeOpacity={1} onPress={onClose} />
+				<TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
 				<View style={styles.commentsSheet}>
 					<View style={styles.commentsHandle} />
 					<View style={styles.commentsHeader}>
@@ -503,7 +504,7 @@ export default function RoundCard({ round }: { round: RoundDoc }) {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 	const [deleting, setDeleting] = useState(false);
-	const dotsRef = useRef<View>(null);
+	const dotsRef = useRef<ViewInstance>(null);
 	const hasPhotos = round.photos.length > 0;
 	const esPropio = round.userId === firebaseUser?.uid;
 
@@ -675,7 +676,7 @@ const styles = StyleSheet.create({
 	photoGridRow: { flexDirection: 'row', gap: 2, height: SCREEN_W * 0.5, marginTop: 10, backgroundColor: '#141414' },
 	photoGridTile: { flex: 1 },
 	photoGridImg: { width: '100%', height: '100%' },
-	photoGridOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+	photoGridOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
 	photoGridOverlayNum: { fontSize: 22, fontWeight: '800', color: COLORS.white },
 	lightboxOverlay: { flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
 	lightboxClose: { position: 'absolute', top: 50, right: 20, zIndex: 10 },

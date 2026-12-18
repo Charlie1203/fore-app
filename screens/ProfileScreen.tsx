@@ -2,6 +2,7 @@ import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity,
   Dimensions, Animated, Modal, TextInput, KeyboardAvoidingView, Platform, Alert, Image, ActivityIndicator,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState, useRef, useEffect } from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -121,7 +122,7 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-        <TouchableOpacity style={StyleSheet.absoluteFillObject} activeOpacity={1} onPress={onClose} />
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[epStyles.sheet, { paddingBottom: insets.bottom + 16 }]}>
             <View style={epStyles.handle} />
@@ -325,7 +326,7 @@ export default function ProfileScreen() {
   // Collapsible header
   const scrollY = useRef(new Animated.Value(0)).current;
   const currentScrollY = useRef(0);
-  const scrollViewRefs = useRef<(ScrollView | null)[]>([null, null, null]);
+  const scrollViewRefs = useRef<(ScrollViewInstance | null)[]>([null, null, null]);
   const [headerHeight, setHeaderHeight] = useState(0);
 
   const headerTranslate = scrollY.interpolate({
