@@ -19,6 +19,10 @@ const COLORS = {
 
 const CLUBS = [
   {
+    name: 'Buenos Aires Golf Club',
+    courses: ['Campo Principal'],
+  },
+  {
     name: 'Haras Santa María',
     courses: ['Campo Principal'],
   },
