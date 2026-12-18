@@ -8,7 +8,9 @@ export interface Profile {
 	display_name: string;
 	photo_url: string | null;
 	matricula: string | null; // el handicap se sincroniza a partir de esto
-	handicap: number | null; // no se edita a mano
+	handicap: number | null; // no se edita a mano: lo actualiza la Edge Function sync-handicap
+	handicap_synced_at: string | null;
+	handicap_source: string | null; // 'vistagolf' (provisorio, no oficial) hasta el convenio con la AAG
 	club: string | null;
 	bio: string | null;
 	created_at: string;
@@ -24,7 +26,7 @@ export interface ProfileStats {
 	best_score: number | null;
 }
 
-export type ProfileUpdate = Partial<Pick<Profile, 'display_name' | 'username' | 'photo_url' | 'matricula' | 'club' | 'bio'>>;
+export type ProfileUpdate = Partial<Pick<Profile, 'display_name' | 'username' | 'photo_url' | 'matricula' | 'club' | 'bio' | 'handicap' | 'handicap_synced_at'>>;
 
 // Hoyo de una tarjeta (rounds.holes es un array jsonb de estos).
 export interface HoleResult {

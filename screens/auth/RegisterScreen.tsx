@@ -15,8 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import AuthTextInput from '../../components/AuthTextInput';
 import { registerWithEmail, mapAuthError, AuthFailure } from '../../services/auth';
-import { updateProfile } from '../../services/profiles';
-import { supabase } from '../../supabase/client';
 import { isValidUsernameFormat, isUsernameAvailable } from '../../services/usernames';
 
 const COLORS = {
@@ -116,16 +114,13 @@ export default function RegisterScreen() {
 				password,
 				username: usernameLower,
 				displayName: displayName.trim(),
+				// Va con la cuenta: el perfil nace con matrícula y AuthContext sincroniza el handicap.
+				matricula: matricula.trim() || null,
 			});
-			const matriculaValue = matricula.trim() || null;
 			if (needsConfirmation) {
 				Alert.alert('Confirmá tu email', `Te mandamos un mail a ${email.trim()}. Tocá el link y después iniciá sesión.`);
 				navigation.navigate('Login');
 				return;
-			}
-			if (matriculaValue) {
-				const { data } = await supabase.auth.getUser();
-				if (data.user) await updateProfile(data.user.id, { matricula: matriculaValue });
 			}
 			// AuthContext detecta la sesión nueva, carga el perfil y App navega solo a las Tabs.
 		} catch (e) {

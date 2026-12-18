@@ -13,7 +13,7 @@ import { logout } from '../services/auth';
 import { getProfile, getProfileStats, toAppUser, updateProfile, uploadAvatar } from '../services/profiles';
 import { isValidUsernameFormat } from '../services/usernames';
 import * as ImagePicker from 'expo-image-picker';
-import type { AppUser } from '../supabase/types';
+import type { AppUser, Profile } from '../supabase/types';
 import { type Round, getUserRounds } from '../services/rounds';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
@@ -65,8 +65,17 @@ function HcpChart({ thirdKpi, roundsCount, bestScore }: { thirdKpi: { value: num
   );
 }
 
+// Debajo de la matrícula: de dónde sale el handicap y cuándo se actualizó.
+function textoHandicap(profile: Profile | null): string {
+  if (!profile?.matricula) return 'Cargá tu matrícula y tu Handicap Index se completa solo.';
+  if (!profile.handicap_synced_at) return 'Buscando tu Handicap Index...';
+  const fecha = new Date(profile.handicap_synced_at).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+  if (profile.handicap == null) return `No encontramos tu matrícula (consultado el ${fecha}). Revisá el número.`;
+  return `HCP Index ${profile.handicap} · actualizado el ${fecha}. Se actualiza solo los viernes.`;
+}
+
 function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { userId, currentUser, refreshProfile } = useAuth();
+  const { userId, currentUser, profile, refreshProfile } = useAuth();
   const insets = useSafeAreaInsets();
   const [displayName, setDisplayName] = useState(currentUser?.displayName ?? '');
   const [username, setUsername] = useState(currentUser?.username ?? '');
@@ -96,15 +105,20 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
     const usernameLower = username.trim().toLowerCase().replace(/^@/, '');
     if (!displayName.trim()) { Alert.alert('Falta tu nombre', 'Ingresá tu nombre.'); return; }
     if (!isValidUsernameFormat(usernameLower)) { Alert.alert('Usuario inválido', '3-20 caracteres: minúsculas, números o _'); return; }
+    const nuevaMatricula = matricula.trim() || null;
+    const cambioMatricula = nuevaMatricula !== (currentUser?.matricula ?? null);
     setSaving(true);
     try {
       await updateProfile(userId, {
         display_name: displayName.trim(),
         username: usernameLower,
-        matricula: matricula.trim() || null,
+        matricula: nuevaMatricula,
         club: club.trim() || null,
         bio: bio.trim() || null,
         // El handicap no se edita acá: se sincroniza solo a partir de la matrícula.
+        // Con matrícula nueva, el handicap viejo ya no vale: se borra y AuthContext
+        // lo vuelve a buscar (como el día del registro).
+        ...(cambioMatricula ? { handicap: null, handicap_synced_at: null } : {}),
       });
       await refreshProfile();
       onClose();
@@ -161,7 +175,7 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
             <View style={epStyles.inputBox}>
               <TextInput style={epStyles.input} value={matricula} onChangeText={t => setMatricula(t.replace(/[^0-9]/g, ''))} placeholder="Ej: 123456" placeholderTextColor={COLORS.dim} keyboardType="number-pad" />
             </View>
-            <Text style={epStyles.hintText}>El handicap se vincula solo a partir de tu matrícula.</Text>
+            <Text style={epStyles.hintText}>{textoHandicap(profile)}</Text>
 
             <Text style={epStyles.label}>Club</Text>
             <View style={epStyles.inputBox}>

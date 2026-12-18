@@ -25,6 +25,17 @@ export async function listUsers(max = 200): Promise<AppUser[]> {
 	return data.map(p => toAppUser(p, null));
 }
 
+/**
+ * Pide al servidor que actualice el Handicap Index del usuario logueado a partir
+ * de su matrícula (Edge Function sync-handicap). La app lo llama una sola vez,
+ * cuando el perfil tiene matrícula y nunca se sincronizó (al registrarse o al
+ * cambiar la matrícula); después se actualiza solo los viernes.
+ */
+export async function syncMyHandicap(): Promise<void> {
+	const { error } = await supabase.functions.invoke('sync-handicap', { body: { mode: 'user' } });
+	if (error) throw error;
+}
+
 export async function updateProfile(id: string, patch: ProfileUpdate): Promise<void> {
 	const { error } = await supabase.from('profiles').update(patch).eq('id', id);
 	if (error) throw error;

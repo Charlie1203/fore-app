@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase/client';
-import { getProfile, getProfileStats, toAppUser } from '../services/profiles';
+import { getProfile, getProfileStats, syncMyHandicap, toAppUser } from '../services/profiles';
 import type { AppUser, Profile, ProfileStats } from '../supabase/types';
 
 interface AuthContextValue {
@@ -65,6 +65,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			.catch((e) => console.error('No se pudo cargar el perfil', e))
 			.finally(() => setProfileLoaded(true));
 	}, [userId, refreshProfile]);
+
+	// Handicap: se busca una vez cuando el perfil tiene matrícula y nunca se sincronizó
+	// (el día del registro, o al cambiar la matrícula). Después lo actualiza el
+	// servidor solo los viernes. Un intento por sesión y matrícula, para no insistir
+	// si la consulta falla.
+	const handicapIntentado = useRef<string | null>(null);
+	useEffect(() => {
+		if (!profile?.matricula || profile.handicap_synced_at) return;
+		const clave = `${profile.id}:${profile.matricula}`;
+		if (handicapIntentado.current === clave) return;
+		handicapIntentado.current = clave;
+		syncMyHandicap()
+			.then(() => refreshProfile())
+			.catch(e => console.error('No se pudo sincronizar el handicap', e));
+	}, [profile?.id, profile?.matricula, profile?.handicap_synced_at, refreshProfile]);
 
 	const value = useMemo<AuthContextValue>(() => ({
 		session,

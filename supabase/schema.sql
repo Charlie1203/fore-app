@@ -20,7 +20,9 @@ create table public.profiles (
 	display_name text not null check (char_length(display_name) between 1 and 60),
 	photo_url text,
 	matricula text, -- número de socio de la asociación; el handicap se sincroniza a partir de esto
-	handicap numeric(4,1), -- no se edita a mano
+	handicap numeric(4,1), -- no se edita a mano: lo actualiza la Edge Function sync-handicap
+	handicap_synced_at timestamptz, -- última consulta (migración 006)
+	handicap_source text, -- de dónde salió: 'vistagolf' (provisorio) hasta el convenio con la AAG
 	club text,
 	bio text check (char_length(bio) <= 300),
 	created_at timestamptz not null default now(),
@@ -33,7 +35,7 @@ create table public.profiles (
 create function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-	insert into public.profiles (id, username, display_name)
+	insert into public.profiles (id, username, display_name, matricula)
 	values (
 		new.id,
 		-- Con Google no viene username: se le asigna uno provisorio y la app le pide elegir el suyo.
@@ -43,7 +45,8 @@ begin
 			new.raw_user_meta_data ->> 'full_name',
 			new.raw_user_meta_data ->> 'username',
 			'Golfista'
-		)
+		),
+		nullif(regexp_replace(coalesce(new.raw_user_meta_data ->> 'matricula', ''), '\D', '', 'g'), '')
 	);
 	return new;
 end $$;

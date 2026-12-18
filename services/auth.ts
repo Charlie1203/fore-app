@@ -18,11 +18,12 @@ export async function registerWithEmail(params: {
 	password: string;
 	username: string;
 	displayName: string;
+	matricula: string | null;
 }): Promise<{ needsConfirmation: boolean }> {
 	const { data, error } = await supabase.auth.signUp({
 		email: params.email,
 		password: params.password,
-		options: { data: { username: params.username, display_name: params.displayName } },
+		options: { data: { username: params.username, display_name: params.displayName, matricula: params.matricula } },
 	});
 	if (error) throw new AuthFailure(error.code ?? 'unknown');
 	// Con "Confirm email" activo y un email ya registrado, Supabase no da error
