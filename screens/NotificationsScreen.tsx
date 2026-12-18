@@ -1,56 +1,59 @@
 import { View, Text, StyleSheet, TouchableOpacity, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, query, orderBy, limit, onSnapshot, doc, writeBatch } from 'firebase/firestore';
-import type { NotificationDoc } from '../firebase/types';
+import { type AppNotification, getNotifications, markNotificationsRead } from '../services/notifications';
+import { initialsOf } from '../services/rounds';
 
 const COLORS = {
   bg: '#0f0f0f', border: '#1a1a1a', lime: '#c8e03a',
   white: '#f0f0f0', muted: '#666', dim: '#444',
 };
 
-function formatTs(ts: any): string {
-  if (!ts?.toDate) return 'ahora';
-  const mins = (Date.now() - ts.toDate().getTime()) / 60000;
+function formatTs(d: Date): string {
+  const mins = (Date.now() - d.getTime()) / 60000;
   if (mins < 60) return `hace ${Math.max(1, Math.round(mins))} min`;
   if (mins < 60 * 24) return `hace ${Math.round(mins / 60)} h`;
   if (mins < 60 * 24 * 7) return `hace ${Math.round(mins / (60 * 24))} d`;
-  return ts.toDate().toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
+  return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
 
 export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
   const { firebaseUser } = useAuth();
-  const [notifs, setNotifs] = useState<NotificationDoc[]>([]);
+  const [notifs, setNotifs] = useState<AppNotification[]>([]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!firebaseUser) return;
-    const q = query(
-      collection(db, 'users', firebaseUser.uid, 'notifications'),
-      orderBy('createdAt', 'desc'),
-      limit(50),
-    );
-    return onSnapshot(q, snap => setNotifs(snap.docs.map(d => ({ ...d.data(), id: d.id }) as NotificationDoc)));
-  }, [firebaseUser?.uid]);
+    let cancelled = false;
+    getNotifications(firebaseUser.uid)
+      .then(list => { if (!cancelled) setNotifs(list); })
+      .catch(e => console.error('No se pudieron cargar las notificaciones', e));
+    return () => { cancelled = true; };
+  }, [firebaseUser?.uid]));
 
-  const marcarTodo = async () => {
-    if (!firebaseUser) return;
-    const sinLeer = notifs.filter(n => !n.read);
-    if (sinLeer.length === 0) return;
-    const batch = writeBatch(db);
-    sinLeer.forEach(n => batch.update(doc(db, 'users', firebaseUser.uid, 'notifications', n.id), { read: true }));
-    await batch.commit().catch(() => {});
+  // Optimista: se marca en pantalla al toque y se guarda en segundo plano.
+  const marcar = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setNotifs(prev => prev.map(n => ids.includes(n.id) ? { ...n, read: true } : n));
+    markNotificationsRead(ids).catch(() => {});
   };
 
-  const marcarLeida = async (n: NotificationDoc) => {
-    if (!firebaseUser || n.read) return;
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'users', firebaseUser.uid, 'notifications', n.id), { read: true });
-    await batch.commit().catch(() => {});
+  const marcarTodo = () => marcar(notifs.filter(n => !n.read).map(n => n.id));
+
+  // Tocar una notificación la marca como leída y lleva a lo que corresponde.
+  const abrir = (n: AppNotification) => {
+    if (!n.read) marcar([n.id]);
+    if (n.type === 'new_follower' && n.actorId) {
+      const name = n.actorName ?? 'Jugador';
+      navigation.navigate('PerfilUsuario', { viewUser: { uid: n.actorId, name, initials: initialsOf(name), bg: COLORS.lime, color: '#0f0f0f' } });
+    } else if (n.type === 'tournament_added' && n.tournamentId) {
+      navigation.navigate('TorneoDetail', { torneoId: n.tournamentId });
+    } else if ((n.type === 'round_like' || n.type === 'round_comment')) {
+      navigation.navigate('Tabs', { screen: 'Perfil' });
+    }
   };
 
   const hayNoLeidas = notifs.some(n => !n.read);
@@ -78,7 +81,7 @@ export default function NotificationsScreen() {
           <TouchableOpacity
             style={[styles.row, !item.read && styles.rowUnread]}
             activeOpacity={0.7}
-            onPress={() => marcarLeida(item)}
+            onPress={() => abrir(item)}
           >
             <View style={[styles.iconWrap, !item.read && styles.iconWrapUnread]}>
               <Ionicons name={item.icon as any} size={20} color={!item.read ? COLORS.lime : COLORS.muted} />

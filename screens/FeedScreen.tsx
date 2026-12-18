@@ -12,8 +12,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRoute, useNavigation, useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../context/AuthContext";
-import { supabase } from "../supabase/client";
 import { type Round, getFeedRounds } from "../services/rounds";
+import { getFollowingIds } from "../services/follows";
+import { hasUnreadNotifications } from "../services/notifications";
 import RoundCard from "../components/RoundCard";
 
 const COLORS = {
@@ -42,13 +43,12 @@ export default function FeedScreen() {
 		if (!userId) return;
 		try {
 			// A quién sigue el usuario determina qué rondas entran en el feed; las propias siempre.
-			const [{ data: follows }, { count }] = await Promise.all([
-				supabase.from('follows').select('following_id').eq('follower_id', userId),
-				supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('read', false),
+			const [followingIds, hayNoLeidas] = await Promise.all([
+				getFollowingIds(userId),
+				hasUnreadNotifications(userId),
 			]);
-			const ids = [userId, ...(follows ?? []).map(f => f.following_id as string)];
-			setRounds(await getFeedRounds(ids));
-			setHayNotifsSinLeer((count ?? 0) > 0);
+			setRounds(await getFeedRounds([userId, ...followingIds]));
+			setHayNotifsSinLeer(hayNoLeidas);
 		} catch (e) {
 			console.error('No se pudo cargar el feed', e);
 		}
