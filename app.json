@@ -4,23 +4,62 @@
     "slug": "fore-app",
     "version": "1.0.0",
     "scheme": "fore",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "dark",
     "platforms": [
       "ios",
       "android"
     ],
     "ios": {
-      "bundleIdentifier": "com.foreapp.golf"
+      "bundleIdentifier": "com.foreapp.golf",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.foreapp.golf"
+      "package": "com.foreapp.golf",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-web-browser",
       "@react-native-community/datetimepicker",
       "expo-router",
-      "expo-splash-screen",
       "expo-status-bar",
-      "expo-font"
-    ]
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Fore! necesita acceso a tus fotos para tu foto de perfil y las fotos de tus vueltas.",
+          "cameraPermission": "Fore! necesita la cámara para sacar fotos de tus vueltas."
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "2edd400c-817e-4764-b9b2-f8269e32259c"
+      }
+    },
+    "owner": "foregolfapp"
   }
 }
