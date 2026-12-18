@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import type { ScrollViewInstance, TextInputInstance, ViewInstance } from "react-native";
 import { useState, useEffect, useRef } from "react";
-import ZoomableImage from "./ZoomableImage";
+import PhotoLightbox from "./PhotoLightbox";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import Svg, { Ellipse, Line, Polygon, Circle, Path } from "react-native-svg";
@@ -436,33 +436,6 @@ function PhotoGrid({ photos, onPress }: { photos: string[]; onPress: (index: num
 	);
 }
 
-function PhotoLightbox({ visible, photos, initialIndex, onClose }: { visible: boolean; photos: string[]; initialIndex: number; onClose: () => void }) {
-	const [index, setIndex] = useState(initialIndex);
-	useEffect(() => { if (visible) setIndex(initialIndex); }, [visible, initialIndex]);
-	if (!visible) return null;
-	const actual = Math.min(index, photos.length - 1);
-	// Una foto a la vez: la propia foto maneja zoom, deslizar para pasar y deslizar abajo para cerrar.
-	const pasar = (dir: 1 | -1) => {
-		const nuevo = actual + dir;
-		if (nuevo < 0 || nuevo >= photos.length) return false;
-		setIndex(nuevo);
-		return true;
-	};
-	return (
-		<Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-			<View style={styles.lightboxOverlay}>
-				<ZoomableImage uri={photos[actual]} width={SCREEN_W} height={SCREEN_H} onSwipe={pasar} onClose={onClose} />
-				<TouchableOpacity style={styles.lightboxClose} onPress={onClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-					<Ionicons name="close" size={28} color="#fff" />
-				</TouchableOpacity>
-				{photos.length > 1 && (
-					<Text style={styles.lightboxCount}>{actual + 1} / {photos.length}</Text>
-				)}
-			</View>
-		</Modal>
-	);
-}
-
 function formatFechaRonda(d: Date): string {
 	return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
 }
@@ -681,7 +654,4 @@ const styles = StyleSheet.create({
 	photoGridImg: { width: '100%', height: '100%' },
 	photoGridOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
 	photoGridOverlayNum: { fontSize: 22, fontWeight: '800', color: COLORS.white },
-	lightboxOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center' }, // se ve la app atrás, oscurecida
-	lightboxClose: { position: 'absolute', top: 50, right: 20, zIndex: 10 },
-	lightboxCount: { position: 'absolute', top: 56, alignSelf: 'center', color: '#fff', fontSize: 14, fontWeight: '600' },
 });

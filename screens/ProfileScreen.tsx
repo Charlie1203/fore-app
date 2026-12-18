@@ -19,6 +19,7 @@ import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
 import DismissKeyboard from '../components/DismissKeyboard';
 import { tabBarHeight } from '../components/tabBar';
+import PhotoLightbox from '../components/PhotoLightbox';
 
 const COLORS = {
   bg: '#0f0f0f',
@@ -247,6 +248,7 @@ export default function ProfileScreen() {
   const [tab, setTab] = useState(0);
   const [editVisible, setEditVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [fotoPerfilAbierta, setFotoPerfilAbierta] = useState(false);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [viewedUser, setViewedUser] = useState<AppUser | null>(null);
@@ -415,6 +417,7 @@ export default function ProfileScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {isOwnProfile && <EditProfileModal visible={editVisible} onClose={() => setEditVisible(false)} />}
       {/* Settings menu */}
+      <PhotoLightbox visible={fotoPerfilAbierta && !!displayUser.photoURL} photos={displayUser.photoURL ? [displayUser.photoURL] : []} onClose={() => setFotoPerfilAbierta(false)} />
       {isOwnProfile && (
       <Modal visible={menuVisible} animationType="fade" transparent onRequestClose={() => setMenuVisible(false)}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setMenuVisible(false)}>
@@ -496,7 +499,11 @@ export default function ProfileScreen() {
           )}
           <View style={styles.header}>
             {displayUser.photoURL
-              ? <Image source={{ uri: displayUser.photoURL }} style={styles.avatarLarge} />
+              ? (
+                <TouchableOpacity activeOpacity={0.85} onPress={() => setFotoPerfilAbierta(true)}>
+                  <Image source={{ uri: displayUser.photoURL }} style={styles.avatarLarge} />
+                </TouchableOpacity>
+              )
               : <View style={[styles.avatarLarge, { backgroundColor: displayUser.avatarBg }]}><Text style={[styles.avatarText, { color: displayUser.avatarColor }]}>{displayUser.initials}</Text></View>
             }
             <View style={styles.headerInfo}>

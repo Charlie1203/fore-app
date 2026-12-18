@@ -19,6 +19,7 @@ import { listUsers } from '../services/profiles';
 import type { AppUser } from '../supabase/types';
 import { formatFechaTorneo } from './TorneosScreen';
 import DismissKeyboard from '../components/DismissKeyboard';
+import PhotoLightbox from '../components/PhotoLightbox';
 
 function GolfBallIcon({ color, size = 16 }: { color: string; size?: number }) {
   const d = [
@@ -295,6 +296,7 @@ function TextPost({ groupId, post, onComment }: { groupId: string; post: Post; o
 
 function FotosPost({ groupId, post, onComment }: { groupId: string; post: Post; onComment: () => void }) {
   const [page, setPage] = useState(0);
+  const [abierta, setAbierta] = useState<number | null>(null);
   const fotos = post.fotos || [];
   return (
     <View style={styles.postCard}>
@@ -306,7 +308,9 @@ function FotosPost({ groupId, post, onComment }: { groupId: string; post: Post; 
           onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / SCREEN_W))}
         >
           {fotos.map((uri, i) => (
-            <Image key={i} source={{ uri }} style={{ width: SCREEN_W, height: SCREEN_W * 0.65 }} resizeMode="cover" />
+            <TouchableOpacity key={i} activeOpacity={0.9} onPress={() => setAbierta(i)}>
+              <Image source={{ uri }} style={{ width: SCREEN_W, height: SCREEN_W * 0.65 }} resizeMode="cover" />
+            </TouchableOpacity>
           ))}
         </ScrollView>
         {fotos.length > 1 && (
@@ -316,6 +320,7 @@ function FotosPost({ groupId, post, onComment }: { groupId: string; post: Post; 
         )}
       </View>
       <PostActions groupId={groupId} post={post} onComment={onComment} />
+      <PhotoLightbox visible={abierta !== null} photos={fotos} initialIndex={abierta ?? 0} onClose={() => setAbierta(null)} />
     </View>
   );
 }
