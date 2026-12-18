@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import type { HoleResult } from '../supabase/types';
 import { createRound, getUserRounds } from '../services/rounds';
+import { type Club, type Course, getClubs } from '../services/courses';
 import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
 const COLORS = {
@@ -15,38 +16,16 @@ const COLORS = {
   red: '#e07070', dark2: '#242424',
 };
 
-const CLUBS = [
-  {
-    name: 'Buenos Aires Golf Club',
-    courses: ['Campo Principal'],
-  },
-  {
-    name: 'Haras Santa María',
-    courses: ['Campo Principal'],
-  },
-  {
-    name: 'Martindale CC',
-    courses: ['Campo Norte', 'Campo Sur'],
-  },
-  {
-    name: 'San Andrés GC',
-    courses: ['Campo Principal'],
-  },
-  {
-    name: 'Olivos GC',
-    courses: ['Campo A', 'Campo B'],
-  },
-];
-
+// Solo hasta elegir cancha: después se usan los pares reales de la cancha (services/courses.ts).
 const DEFAULT_PARS = [4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 4, 5];
 
 type Step = 1 | 2 | 3 | 4;
-const STEP_TITLES: Record<Step, string> = {
-  1: 'Cargar tarjeta',
-  2: 'Ida · hoyos 1-9',
-  3: 'Vuelta · hoyos 10-18',
-  4: 'Publicar',
-};
+function stepTitle(step: Step, course: Course | null): string {
+  if (step === 1) return 'Cargar tarjeta';
+  if (step === 2) return `${course?.frontLabel ?? 'Ida'} · hoyos 1-9`;
+  if (step === 3) return `${course?.backLabel ?? 'Vuelta'} · hoyos 10-18`;
+  return 'Publicar';
+}
 
 function StepIndicator({ step }: { step: Step }) {
   return (
@@ -61,40 +40,59 @@ function StepIndicator({ step }: { step: Step }) {
   );
 }
 
-function StepCancha({ club, course, onNext }: {
-  club: string; course: string;
-  onNext: (club: string, course: string) => void;
+function StepCancha({ course, onNext }: {
+  course: Course | null;
+  onNext: (course: Course) => void;
 }) {
   const { userId } = useAuth();
-  const [selectedClub, setSelectedClub] = useState<string | null>(club || null);
-  const [selectedCourse, setSelectedCourse] = useState<string | null>(course || null);
+  const [clubs, setClubs] = useState<Club[]>([]);
+  const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<Course | null>(course);
   const [search, setSearch] = useState('');
-  const [recientes, setRecientes] = useState<{ club: string; course: string }[]>([]);
-  const [loadingRecientes, setLoadingRecientes] = useState(true);
+  const [recientes, setRecientes] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!userId) { setLoadingRecientes(false); return; }
-    getUserRounds(userId, 15).then(rounds => {
-      const seen = new Set<string>();
-      const list: { club: string; course: string }[] = [];
-      rounds.forEach(r => {
-        if (!r.clubName || !r.courseName) return; // vueltas viejas cargadas sin cancha
-        const key = `${r.clubName}__${r.courseName}`;
-        if (!seen.has(key) && list.length < 3) { seen.add(key); list.push({ club: r.clubName, course: r.courseName }); }
-      });
-      setRecientes(list);
-    }).catch(() => {}).finally(() => setLoadingRecientes(false));
+    let cancelled = false;
+    (async () => {
+      try {
+        const lista = await getClubs();
+        if (cancelled) return;
+        setClubs(lista);
+        if (course) setSelectedClubId(lista.find(c => c.name === course.clubName)?.id ?? null);
+        // Últimas 3 canchas jugadas, buscadas entre las que existen hoy
+        // (las vueltas viejas de una cancha que ya no está se saltean).
+        if (userId) {
+          const rounds = await getUserRounds(userId, 15);
+          const todas = lista.flatMap(c => c.courses);
+          const vistas = new Set<string>();
+          const list: Course[] = [];
+          rounds.forEach(r => {
+            const match = todas.find(c => c.clubName === r.clubName && c.name === r.courseName);
+            if (match && !vistas.has(match.id) && list.length < 3) { vistas.add(match.id); list.push(match); }
+          });
+          if (!cancelled) setRecientes(list);
+        }
+      } catch (e) {
+        console.error('No se pudieron cargar los clubes', e);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [userId]);
 
-  const filtered = search.length > 0 ? CLUBS.filter(c => c.name.toLowerCase().includes(search.toLowerCase())) : [];
-  const clubData = CLUBS.find(c => c.name === selectedClub);
+  const filtered = search.length > 0 ? clubs.filter(c => c.name.toLowerCase().includes(search.toLowerCase())) : [];
+  const clubData = clubs.find(c => c.id === selectedClubId);
 
-  const canConfirm = !!selectedClub && (clubData && clubData.courses.length === 1 ? true : !!selectedCourse);
+  const elegirClub = (c: Club) => {
+    setSelectedClubId(c.id);
+    // Un club con una sola cancha la elige sola; con varias (ej. las 6 de BAGC) se muestran abajo.
+    setSelectedCourse(c.courses.length === 1 ? c.courses[0] : null);
+  };
 
   const handleConfirm = () => {
-    if (!canConfirm || !selectedClub) return;
-    const finalCourse = selectedCourse || (clubData?.courses[0] ?? '');
-    onNext(selectedClub, finalCourse);
+    if (selectedCourse) onNext(selectedCourse);
   };
 
   return (
@@ -111,23 +109,25 @@ function StepCancha({ club, course, onNext }: {
         />
       </View>
 
-      {search.length === 0 && !loadingRecientes && recientes.length === 0 && (
+      {loading && <ActivityIndicator color={COLORS.lime} style={{ marginTop: 16 }} />}
+
+      {search.length === 0 && !loading && recientes.length === 0 && !clubData && (
         <Text style={styles.hintText}>Buscá tu club para empezar.</Text>
       )}
 
-      {search.length === 0 && !loadingRecientes && recientes.length > 0 && (
+      {search.length === 0 && !loading && recientes.length > 0 && !clubData && (
         <>
           {recientes.map(r => (
             <TouchableOpacity
-              key={`${r.club}__${r.course}`}
-              style={[styles.option, selectedClub === r.club && selectedCourse === r.course && styles.optionSelected]}
-              onPress={() => { setSelectedClub(r.club); setSelectedCourse(r.course); }}
+              key={r.id}
+              style={[styles.option, selectedCourse?.id === r.id && styles.optionSelected]}
+              onPress={() => setSelectedCourse(r)}
             >
               <View>
-                <Text style={[styles.optionText, selectedClub === r.club && selectedCourse === r.course && styles.optionTextSelected]}>{r.club}</Text>
-                <Text style={styles.optionSub}>{r.course}</Text>
+                <Text style={[styles.optionText, selectedCourse?.id === r.id && styles.optionTextSelected]}>{r.clubName}</Text>
+                <Text style={styles.optionSub}>{r.name}</Text>
               </View>
-              {selectedClub === r.club && selectedCourse === r.course && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
+              {selectedCourse?.id === r.id && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
             </TouchableOpacity>
           ))}
         </>
@@ -135,12 +135,12 @@ function StepCancha({ club, course, onNext }: {
 
       {filtered.map(c => (
         <TouchableOpacity
-          key={c.name}
-          style={[styles.option, selectedClub === c.name && styles.optionSelected]}
-          onPress={() => { setSelectedClub(c.name); setSelectedCourse(null); }}
+          key={c.id}
+          style={[styles.option, selectedClubId === c.id && styles.optionSelected]}
+          onPress={() => elegirClub(c)}
         >
-          <Text style={[styles.optionText, selectedClub === c.name && styles.optionTextSelected]}>{c.name}</Text>
-          {selectedClub === c.name && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
+          <Text style={[styles.optionText, selectedClubId === c.id && styles.optionTextSelected]}>{c.name}</Text>
+          {selectedClubId === c.id && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
         </TouchableOpacity>
       ))}
 
@@ -149,21 +149,24 @@ function StepCancha({ club, course, onNext }: {
           <Text style={[styles.label, { marginTop: 16 }]}>Cancha</Text>
           {clubData.courses.map(cr => (
             <TouchableOpacity
-              key={cr}
-              style={[styles.option, selectedCourse === cr && styles.optionSelected]}
+              key={cr.id}
+              style={[styles.option, selectedCourse?.id === cr.id && styles.optionSelected]}
               onPress={() => setSelectedCourse(cr)}
             >
-              <Text style={[styles.optionText, selectedCourse === cr && styles.optionTextSelected]}>{cr}</Text>
-              {selectedCourse === cr && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
+              <View>
+                <Text style={[styles.optionText, selectedCourse?.id === cr.id && styles.optionTextSelected]}>{cr.name}</Text>
+                <Text style={styles.optionSub}>Par {cr.pars.reduce((a, b) => a + b, 0)}</Text>
+              </View>
+              {selectedCourse?.id === cr.id && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
             </TouchableOpacity>
           ))}
         </>
       )}
 
       <TouchableOpacity
-        style={[styles.nextBtn, !canConfirm && { opacity: 0.4 }]}
+        style={[styles.nextBtn, !selectedCourse && { opacity: 0.4 }]}
         onPress={handleConfirm}
-        disabled={!canConfirm}
+        disabled={!selectedCourse}
       >
         <Text style={styles.nextBtnText}>Continuar →</Text>
       </TouchableOpacity>
@@ -201,13 +204,13 @@ function HoleRow({ num, par, score, onInc, onDec }: {
   );
 }
 
-function StepNueve({ club, course, label, offset, scores, onInc, onDec, footer }: {
+function StepNueve({ club, course, label, offset, scores, coursePars, onInc, onDec, footer }: {
   club: string; course: string; label: string; offset: 0 | 9;
-  scores: number[];
+  scores: number[]; coursePars: number[];
   onInc: (i: number) => void; onDec: (i: number) => void;
   footer: React.ReactNode;
 }) {
-  const pars = DEFAULT_PARS.slice(offset, offset + 9);
+  const pars = coursePars.slice(offset, offset + 9);
   const holeScores = scores.slice(offset, offset + 9);
   const totalScore = holeScores.reduce((a, b) => a + b, 0);
   const totalPar = pars.reduce((a, b) => a + b, 0);
@@ -246,8 +249,8 @@ function StepNueve({ club, course, label, offset, scores, onInc, onDec, footer }
   );
 }
 
-function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
-  scores: number[]; holesPlayed: 9 | 18; club: string; course: string; saving: boolean;
+function StepPublicar({ scores, coursePars, holesPlayed, club, course, saving, onDone }: {
+  scores: number[]; coursePars: number[]; holesPlayed: 9 | 18; club: string; course: string; saving: boolean;
   onDone: (opts: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => void;
 }) {
   const { userId } = useAuth();
@@ -287,7 +290,7 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   };
 
   const jugados = scores.slice(0, holesPlayed);
-  const pares = DEFAULT_PARS.slice(0, holesPlayed);
+  const pares = coursePars.slice(0, holesPlayed);
   const totalScore = jugados.reduce((a, b) => a + b, 0);
   const totalPar = pares.reduce((a, b) => a + b, 0);
   const vsPar = totalScore - totalPar;
@@ -459,8 +462,10 @@ export default function UploadScreen() {
   const navigation = useNavigation<any>();
   const { userId } = useAuth();
   const [step, setStep] = useState<Step>(1);
-  const [club, setClub] = useState('');
-  const [course, setCourse] = useState('');
+  const [selected, setSelected] = useState<Course | null>(null);
+  const club = selected?.clubName ?? '';
+  const course = selected?.name ?? '';
+  const pars = selected?.pars ?? DEFAULT_PARS;
   const [scores, setScores] = useState(DEFAULT_PARS.map(p => p));
   const [holesPlayed, setHolesPlayed] = useState<9 | 18>(18);
   const [saving, setSaving] = useState(false);
@@ -476,8 +481,7 @@ export default function UploadScreen() {
 
   const reset = () => {
     setStep(1);
-    setClub('');
-    setCourse('');
+    setSelected(null);
     setScores(DEFAULT_PARS.map(p => p));
     setHolesPlayed(18);
   };
@@ -487,7 +491,7 @@ export default function UploadScreen() {
     setSaving(true);
     try {
       const jugados = scores.slice(0, holes);
-      const pares = DEFAULT_PARS.slice(0, holes);
+      const pares = pars.slice(0, holes);
       const totalScore = jugados.reduce((a, b) => a + b, 0);
       const totalPar = pares.reduce((a, b) => a + b, 0);
       let eagles = 0, birdies = 0, parCount = 0, bogeys = 0, doublesPlus = 0;
@@ -505,6 +509,7 @@ export default function UploadScreen() {
       // contador de rondas del perfil se calcula solo: no hay nada más que actualizar.
       const roundId = await createRound({
         userId: userId,
+        courseId: selected?.id ?? null,
         courseName: course,
         clubName: club,
         holes: holeResults,
@@ -537,22 +542,22 @@ export default function UploadScreen() {
               <Text style={styles.backBtn}>← Atrás</Text>
             </TouchableOpacity>
           )}
-          <Text style={styles.headerTitle}>{STEP_TITLES[step]}</Text>
+          <Text style={styles.headerTitle}>{stepTitle(step, selected)}</Text>
         </View>
         <View style={{ paddingHorizontal: 18 }}><StepIndicator step={step} /></View>
       </View>
 
       {step === 1 && (
         <StepCancha
-          club={club} course={course}
-          onNext={(c, cr) => { setClub(c); setCourse(cr); setStep(2); }}
+          course={selected}
+          onNext={c => { setSelected(c); setScores([...c.pars]); setStep(2); }}
         />
       )}
 
       {step === 2 && (
         <StepNueve
-          club={club} course={course} label="Ida" offset={0}
-          scores={scores} onInc={inc} onDec={dec}
+          club={club} course={course} label={selected?.frontLabel ?? 'Ida'} offset={0}
+          scores={scores} coursePars={pars} onInc={inc} onDec={dec}
           footer={
             <View style={{ marginTop: 24, gap: 12 }}>
               <TouchableOpacity style={styles.nextBtn} onPress={() => { setHolesPlayed(18); setStep(3); }}>
@@ -568,8 +573,8 @@ export default function UploadScreen() {
 
       {step === 3 && (
         <StepNueve
-          club={club} course={course} label="Vuelta" offset={9}
-          scores={scores} onInc={inc} onDec={dec}
+          club={club} course={course} label={selected?.backLabel ?? 'Vuelta'} offset={9}
+          scores={scores} coursePars={pars} onInc={inc} onDec={dec}
           footer={
             <TouchableOpacity style={[styles.nextBtn, { marginTop: 24 }]} onPress={() => { setHolesPlayed(18); setStep(4); }}>
               <Text style={styles.nextBtnText}>Continuar →</Text>
@@ -580,7 +585,7 @@ export default function UploadScreen() {
 
       {step === 4 && (
         <StepPublicar
-          scores={scores} holesPlayed={holesPlayed} club={club} course={course} saving={saving}
+          scores={scores} coursePars={pars} holesPlayed={holesPlayed} club={club} course={course} saving={saving}
           onDone={opts => guardarRonda(holesPlayed, opts)}
         />
       )}

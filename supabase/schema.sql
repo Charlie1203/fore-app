@@ -554,3 +554,46 @@ create policy "storage_update_own" on storage.objects for update to authenticate
 	using (bucket_id in ('avatars', 'round-photos', 'group-photos') and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "storage_delete_own" on storage.objects for delete to authenticated
 	using (bucket_id in ('avatars', 'round-photos', 'group-photos') and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- =====================================================================
+-- CLUBES Y CANCHAS (migración 004; los datos iniciales están solo en la migración)
+-- =====================================================================
+create table public.clubs (
+	id uuid primary key default gen_random_uuid(),
+	name text not null unique,
+	created_at timestamptz not null default now()
+);
+
+create table public.club_nines (
+	id uuid primary key default gen_random_uuid(),
+	club_id uuid not null references public.clubs (id) on delete cascade,
+	name text not null,
+	pars smallint[] not null check (array_length(pars, 1) = 9),
+	-- false = pares por defecto, todavía sin chequear contra la tarjeta del club.
+	pars_verified boolean not null default true,
+	unique (club_id, name)
+);
+
+create table public.courses (
+	id uuid primary key default gen_random_uuid(),
+	club_id uuid not null references public.clubs (id) on delete cascade,
+	name text not null,
+	front_nine_id uuid not null references public.club_nines (id) on delete cascade,
+	back_nine_id uuid not null references public.club_nines (id) on delete cascade,
+	sort smallint not null default 0,
+	unique (club_id, name)
+);
+create index courses_club_idx on public.courses (club_id, sort);
+
+-- Cada vuelta recuerda en qué combinación se jugó. Se mantienen club_name y
+-- course_name como texto para las vueltas viejas y por si se borra una cancha.
+alter table public.rounds add column course_id uuid references public.courses (id) on delete set null;
+
+-- Lectura para cualquiera logueado. Altas y cambios solo por SQL (no desde la app).
+alter table public.clubs enable row level security;
+alter table public.club_nines enable row level security;
+alter table public.courses enable row level security;
+create policy "clubs_select" on public.clubs for select to authenticated using (true);
+create policy "club_nines_select" on public.club_nines for select to authenticated using (true);
+create policy "courses_select" on public.courses for select to authenticated using (true);
+

@@ -143,6 +143,7 @@ async function uploadRoundPhotos(userId: string, uris: string[]): Promise<string
 
 export async function createRound(params: {
 	userId: string;
+	courseId: string | null; // combinación de la tabla courses (null en canchas cargadas a mano)
 	courseName: string;
 	clubName: string;
 	holes: HoleResult[];
@@ -162,6 +163,7 @@ export async function createRound(params: {
 		.from('rounds')
 		.insert({
 			user_id: params.userId,
+			course_id: params.courseId,
 			course_name: params.courseName,
 			club_name: params.clubName,
 			played_on: todayLocalISO(),
