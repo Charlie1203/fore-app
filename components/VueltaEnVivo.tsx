@@ -48,7 +48,10 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 	const vsPar = totalScore - totalPar;
 
 	const esUltimo = hole === 17;
-	const esFinDeIda = hole === 8 && maxHole === 8;
+	// Terminar con 9 hoyos: siempre desde el hoyo 9 (aunque ya se haya pasado al 10
+	// sin querer), y también desde el 10 si todavía no se cargó nada más adelante.
+	// Se guardan solo los primeros 9 (UploadScreen corta en holesPlayed).
+	const puedeTerminarEn9 = hole === 8 || (hole === 9 && maxHole === 9);
 	const corrigiendo = hole < maxHole;
 
 	const confirmarAbandono = () => {
@@ -121,9 +124,9 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 					<Text style={styles.volver}>Volver al hoyo {maxHole + 1} →</Text>
 				</TouchableOpacity>
 			)}
-			{esFinDeIda && (
+			{puedeTerminarEn9 && (
 				<TouchableOpacity onPress={() => onFinish(9)} style={{ alignSelf: 'center', marginTop: 14 }}>
-					<Text style={styles.link}>Jugué solo 9 hoyos, terminar acá</Text>
+					<Text style={styles.link}>{hole === 8 ? 'Jugué solo 9 hoyos, terminar acá' : '¿Jugaste solo 9? Terminar con 9 hoyos'}</Text>
 				</TouchableOpacity>
 			)}
 
