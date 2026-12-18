@@ -496,7 +496,9 @@ create policy "group_post_attendees_insert" on public.group_post_attendees for i
 create policy "group_post_attendees_delete" on public.group_post_attendees for delete to authenticated using (user_id = auth.uid());
 
 -- Torneos: los ven el creador, los participantes y los miembros del grupo.
-create policy "tournaments_select" on public.tournaments for select to authenticated using (public.can_see_tournament(id));
+-- created_by directo sobre la fila: al crear, can_see_tournament() todavía no ve la fila nueva (migración 003).
+create policy "tournaments_select" on public.tournaments for select to authenticated
+	using (created_by = auth.uid() or public.can_see_tournament(id));
 create policy "tournaments_insert" on public.tournaments for insert to authenticated with check (
 	created_by = auth.uid() and (group_id is null or public.is_group_member(group_id))
 );

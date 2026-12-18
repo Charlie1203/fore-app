@@ -135,7 +135,8 @@ export default function CreateTorneoScreen() {
         // navigate (no replace): si vuelve para atrás desde Invitar, el torneo ya existe pero se puede seguir editando.
         navigation.navigate('InvitarJugadores', { torneoId, nombreTorneo: nombre.trim() });
       }
-    } catch {
+    } catch (e) {
+      console.error('No se pudo guardar el torneo', e);
       Alert.alert('Error', 'No pudimos guardar el torneo. Probá de nuevo.');
     } finally {
       setSaving(false);
