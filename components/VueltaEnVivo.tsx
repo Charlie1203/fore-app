@@ -25,10 +25,11 @@ function formatVsPar(n: number): string {
  * Carga hoyo por hoyo mientras se juega. No guarda nada por sí misma: recibe el
  * estado y avisa los cambios; UploadScreen lo persiste en el teléfono en cada toque.
  */
-export default function VueltaEnVivo({ course, scores, hole, onChangeScore, onGoTo, onFinish, onAbandon }: {
+export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeScore, onGoTo, onFinish, onAbandon }: {
 	course: Course;
 	scores: number[];
 	hole: number;
+	maxHole: number; // el hoyo más lejano al que se llegó
 	onChangeScore: (hole: number, value: number) => void;
 	onGoTo: (hole: number) => void;
 	onFinish: (holesPlayed: 9 | 18) => void;
@@ -39,14 +40,16 @@ export default function VueltaEnVivo({ course, scores, hole, onChangeScore, onGo
 	const diff = score - par;
 	const nueve = hole < 9 ? course.frontLabel : course.backLabel;
 
-	// Cómo viene la vuelta, contando hasta el hoyo actual inclusive.
-	const jugados = scores.slice(0, hole + 1);
+	// Cómo viene la vuelta: cuenta todos los hoyos jugados (hasta el más lejano al
+	// que se llegó), aunque ahora se esté corrigiendo uno anterior.
+	const jugados = scores.slice(0, maxHole + 1);
 	const totalScore = jugados.reduce((a, b) => a + b, 0);
-	const totalPar = course.pars.slice(0, hole + 1).reduce((a, b) => a + b, 0);
+	const totalPar = course.pars.slice(0, maxHole + 1).reduce((a, b) => a + b, 0);
 	const vsPar = totalScore - totalPar;
 
 	const esUltimo = hole === 17;
-	const esFinDeIda = hole === 8;
+	const esFinDeIda = hole === 8 && maxHole === 8;
+	const corrigiendo = hole < maxHole;
 
 	const confirmarAbandono = () => {
 		Alert.alert('Abandonar vuelta', 'Se borra lo que cargaste de esta vuelta. ¿Seguro?', [
@@ -93,7 +96,7 @@ export default function VueltaEnVivo({ course, scores, hole, onChangeScore, onGo
 			<View style={styles.totalRow}>
 				<Text style={styles.totalLabel}>Llevás</Text>
 				<Text style={[styles.totalValue, { color: vsPar <= 0 ? COLORS.lime : COLORS.white }]}>{formatVsPar(vsPar)}</Text>
-				<Text style={styles.totalSub}>{totalScore} golpes en {hole + 1} {hole === 0 ? 'hoyo' : 'hoyos'}</Text>
+				<Text style={styles.totalSub}>{totalScore} golpes en {maxHole + 1} {maxHole === 0 ? 'hoyo' : 'hoyos'}</Text>
 			</View>
 
 			<View style={styles.navRow}>
@@ -113,6 +116,11 @@ export default function VueltaEnVivo({ course, scores, hole, onChangeScore, onGo
 					</TouchableOpacity>
 				)}
 			</View>
+			{corrigiendo && (
+				<TouchableOpacity onPress={() => onGoTo(maxHole)} style={{ alignSelf: 'center', marginTop: 14 }}>
+					<Text style={styles.volver}>Volver al hoyo {maxHole + 1} →</Text>
+				</TouchableOpacity>
+			)}
 			{esFinDeIda && (
 				<TouchableOpacity onPress={() => onFinish(9)} style={{ alignSelf: 'center', marginTop: 14 }}>
 					<Text style={styles.link}>Jugué solo 9 hoyos, terminar acá</Text>
@@ -124,10 +132,12 @@ export default function VueltaEnVivo({ course, scores, hole, onChangeScore, onGo
 				<View key={offset} style={styles.miniRow}>
 					{course.pars.slice(offset, offset + 9).map((p, i) => {
 						const h = offset + i;
-						const jugado = h <= hole;
+						const jugado = h <= maxHole;
 						const d = scores[h] - p;
+						// Se puede ir a un hoyo jugado o al siguiente, no saltar varios adelante sin querer.
+						const alcanzable = h <= maxHole + 1;
 						return (
-							<TouchableOpacity key={h} style={[styles.miniCell, h === hole && styles.miniCellActive]} onPress={() => onGoTo(h)}>
+							<TouchableOpacity key={h} style={[styles.miniCell, h === hole && styles.miniCellActive]} onPress={() => onGoTo(h)} disabled={!alcanzable}>
 								<Text style={styles.miniNum}>{h + 1}</Text>
 								<Text style={[styles.miniScore, !jugado && { color: COLORS.dim }, jugado && d < 0 && { color: COLORS.lime }, jugado && d > 1 && { color: COLORS.red }]}>
 									{jugado ? scores[h] : '·'}
@@ -168,6 +178,7 @@ const styles = StyleSheet.create({
 	navText: { fontSize: 15, fontWeight: '700', color: COLORS.white },
 	navTextPrimary: { fontSize: 15, fontWeight: '800', color: '#0f0f0f' },
 	link: { fontSize: 13, color: COLORS.muted, textDecorationLine: 'underline' },
+	volver: { fontSize: 14, color: COLORS.lime, fontWeight: '700' },
 	miniRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 18 },
 	miniCell: { width: 34, alignItems: 'center', paddingVertical: 6, borderRadius: 8 },
 	miniCellActive: { backgroundColor: '#1a2a0a' },

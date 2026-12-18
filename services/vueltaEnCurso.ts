@@ -9,7 +9,8 @@ import type { Course } from './courses';
 export interface VueltaEnCurso {
 	course: Course; // copia completa: la vuelta sigue aunque cambie la cancha en la base
 	scores: number[]; // 18 golpes; los hoyos todavía no jugados arrancan en el par
-	hole: number; // hoyo actual, 0-based
+	hole: number; // hoyo que se está mirando, 0-based
+	maxHole?: number; // hasta dónde se llegó: volver a un hoyo anterior para corregir no 'borra' los siguientes
 	startedAt: string;
 }
 

@@ -479,6 +479,7 @@ export default function UploadScreen() {
   // Vuelta en vivo: se guarda en el teléfono en cada cambio y se retoma al volver.
   const [enVivo, setEnVivo] = useState(false);
   const [hole, setHole] = useState(0);
+  const [maxHole, setMaxHole] = useState(0);
   const [startedAt, setStartedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -487,6 +488,7 @@ export default function UploadScreen() {
       setSelected(v.course);
       setScores(v.scores);
       setHole(v.hole);
+      setMaxHole(v.maxHole ?? v.hole);
       setStartedAt(v.startedAt);
       setEnVivo(true);
       setStep(5);
@@ -495,8 +497,8 @@ export default function UploadScreen() {
 
   useEffect(() => {
     if (!enVivo || !selected || !startedAt) return;
-    saveVueltaEnCurso({ course: selected, scores, hole, startedAt }).catch(() => {});
-  }, [enVivo, selected, scores, hole, startedAt]);
+    saveVueltaEnCurso({ course: selected, scores, hole, maxHole, startedAt }).catch(() => {});
+  }, [enVivo, selected, scores, hole, maxHole, startedAt]);
 
   const inc = (i: number) => setScores(s => s.map((v, idx) => idx === i ? v + 1 : v));
   const dec = (i: number) => setScores(s => s.map((v, idx) => idx === i ? Math.max(1, v - 1) : v));
@@ -512,6 +514,7 @@ export default function UploadScreen() {
     clearVueltaEnCurso().catch(() => {});
     setEnVivo(false);
     setHole(0);
+    setMaxHole(0);
     setStartedAt(null);
     setStep(1);
     setSelected(null);
@@ -588,6 +591,7 @@ export default function UploadScreen() {
             setScores([...c.pars]);
             if (modo === 'vivo') {
               setHole(0);
+              setMaxHole(0);
               setStartedAt(new Date().toISOString());
               setEnVivo(true);
               setStep(5);
@@ -603,8 +607,9 @@ export default function UploadScreen() {
           course={selected}
           scores={scores}
           hole={hole}
+          maxHole={maxHole}
           onChangeScore={(h, v) => setScores(s => s.map((x, i) => i === h ? v : x))}
-          onGoTo={setHole}
+          onGoTo={h => { setHole(h); setMaxHole(m => Math.max(m, h)); }}
           onFinish={h => { setHolesPlayed(h); setStep(4); }}
           onAbandon={reset}
         />
