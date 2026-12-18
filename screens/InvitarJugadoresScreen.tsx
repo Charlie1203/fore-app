@@ -80,7 +80,7 @@ export default function InvitarJugadoresScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Ionicons name="arrow-back" size={22} color={COLORS.white} />
@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
 
   footer: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 18, paddingVertical: 14, paddingBottom: 24,
+    paddingHorizontal: 18, paddingVertical: 14,
     borderTopWidth: 0.5, borderTopColor: COLORS.border,
   },
   skipText: { fontSize: 14, color: COLORS.muted, fontWeight: '600' },

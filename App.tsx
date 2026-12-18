@@ -3,7 +3,8 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { tabBarBottomPadding, tabBarHeight } from "./components/tabBar";
 import { View, ActivityIndicator } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -70,6 +71,8 @@ function GolfBallTabIcon({ color }: { color: string }) {
 }
 
 function TabsNavigator() {
+  // El espacio de abajo depende de cada teléfono (ver components/tabBar.ts).
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
       id={undefined}
@@ -79,9 +82,9 @@ function TabsNavigator() {
           backgroundColor: "#111",
           borderTopColor: "#222",
           borderTopWidth: 0.5,
-          paddingBottom: 20,
+          paddingBottom: tabBarBottomPadding(insets.bottom),
           paddingTop: 8,
-          height: 80,
+          height: tabBarHeight(insets.bottom),
         },
         tabBarActiveTintColor: "#c8e03a",
         tabBarInactiveTintColor: "#444",

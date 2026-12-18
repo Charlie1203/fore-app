@@ -59,7 +59,7 @@ export default function NotificationsScreen() {
   const hayNoLeidas = notifs.some(n => !n.read);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 2 }}>
           <Ionicons name="arrow-back" size={22} color={COLORS.white} />

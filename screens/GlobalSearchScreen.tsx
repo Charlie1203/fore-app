@@ -54,7 +54,7 @@ export default function GlobalSearchScreen() {
     : otros;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header con input */}
       <View style={styles.header}>
         <View style={styles.inputRow}>

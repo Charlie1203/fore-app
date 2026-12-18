@@ -110,6 +110,7 @@ const MODALIDAD_INFO: Record<string, { icon: string; desc: string }> = {
 };
 
 function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
@@ -159,7 +160,7 @@ function TorneoProximoContent({ torneo, participantes, isAdmin, isParticipante, 
         settingsMenu={settingsMenu}
         busy={isAdmin ? deleting : removingUid === userId}
       />
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}>
         <View style={styles.infoCard}>
           <View style={styles.infoIconWrap}>
             <Ionicons name={modalidadInfo.icon as any} size={22} color="#0f0f0f" />
@@ -399,6 +400,7 @@ function RoundLeaderboard({ roundIndex, participantes, onAbrirTarjeta }: { round
 }
 
 function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, joining, onJoin, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; joining: boolean; onJoin: () => void; onDelete: () => void; deleting: boolean }) {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
@@ -498,7 +500,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
         style={{ flex: 1 }}
       >
         {tabs.map((_, i) => (
-          <ScrollView key={i} style={{ width: SCREEN_W }} contentContainerStyle={{ paddingBottom: 40 }}>
+          <ScrollView key={i} style={{ width: SCREEN_W }} contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}>
             {i === 0
               ? <Leaderboard totalRondas={totalRondas} participantes={participantes} onAbrirTarjeta={abrirTarjeta} />
               : <RoundLeaderboard roundIndex={i - 1} participantes={participantes} onAbrirTarjeta={abrirTarjeta} />
@@ -517,6 +519,7 @@ function TorneoEnCursoContent({ torneo, participantes, isAdmin, isParticipante, 
 }
 
 function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipante, onDelete, deleting }: { torneo: Tournament; participantes: TournamentParticipant[]; isAdmin: boolean; isParticipante: boolean; onDelete: () => void; deleting: boolean }) {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { userId } = useAuth();
   const recargar = useContext(RecargarTorneo);
@@ -617,7 +620,7 @@ function TorneoFinalizadoContent({ torneo, participantes, isAdmin, isParticipant
         style={{ flex: 1 }}
       >
         {tabs.map((_, i) => (
-          <ScrollView key={i} style={{ width: SCREEN_W }} contentContainerStyle={{ paddingBottom: 40 }}>
+          <ScrollView key={i} style={{ width: SCREEN_W }} contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}>
             {i === 0
               ? <Leaderboard totalRondas={totalRondas} participantes={participantes} onAbrirTarjeta={abrirTarjeta} />
               : <RoundLeaderboard roundIndex={i - 1} participantes={participantes} onAbrirTarjeta={abrirTarjeta} />

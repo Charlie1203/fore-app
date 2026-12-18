@@ -18,6 +18,7 @@ import { type Round, getUserRounds } from '../services/rounds';
 import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
 import DismissKeyboard from '../components/DismissKeyboard';
+import { tabBarHeight } from '../components/tabBar';
 
 const COLORS = {
   bg: '#0f0f0f',
@@ -34,7 +35,6 @@ const COLORS = {
 const SCREEN_W = Dimensions.get('window').width;
 const SCREEN_H = Dimensions.get('window').height;
 const TAB_BAR_H = 44;
-const BOTTOM_TAB_H = 80;
 
 function HcpChart({ thirdKpi, roundsCount, bestScore }: { thirdKpi: { value: number; label: string }; roundsCount: number; bestScore: number | null }) {
   return (
@@ -220,10 +220,15 @@ export type ViewUser = {
 
 export default function ProfileScreen() {
   const { currentUser, userId, refreshProfile } = useAuth();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const viewUser: ViewUser | undefined = route.params?.viewUser;
   const isOwnProfile = !viewUser;
+  // En la pestaña Perfil la barra de pestañas ya deja el espacio de abajo; el perfil
+  // ajeno se abre encima, sin pestañas, y tiene que dejar libre la zona del sistema.
+  const bottomBarH = isOwnProfile ? tabBarHeight(insets.bottom) : insets.bottom;
+  const bottomSpace = isOwnProfile ? 0 : insets.bottom;
 
   const [tab, setTab] = useState(0);
   const [editVisible, setEditVisible] = useState(false);
@@ -427,7 +432,7 @@ export default function ProfileScreen() {
             ref={r => { scrollViewRefs.current[0] = r as any; }}
             scrollEventThrottle={16}
             onScroll={scrollHandler}
-            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, minHeight: SCREEN_H - BOTTOM_TAB_H + headerHeight }]}
+            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, paddingBottom: 20 + bottomSpace, minHeight: SCREEN_H - bottomBarH + headerHeight }]}
             showsVerticalScrollIndicator={false}
           >
             {rounds.length > 0
@@ -441,7 +446,7 @@ export default function ProfileScreen() {
             ref={r => { scrollViewRefs.current[1] = r as any; }}
             scrollEventThrottle={16}
             onScroll={scrollHandler}
-            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, minHeight: SCREEN_H - BOTTOM_TAB_H + headerHeight }]}
+            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, paddingBottom: 20 + bottomSpace, minHeight: SCREEN_H - bottomBarH + headerHeight }]}
             showsVerticalScrollIndicator={false}
           >
             <View style={{ marginHorizontal: 18, marginTop: 8, marginBottom: 8 }}>
@@ -454,7 +459,7 @@ export default function ProfileScreen() {
             ref={r => { scrollViewRefs.current[2] = r as any; }}
             scrollEventThrottle={16}
             onScroll={scrollHandler}
-            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, minHeight: SCREEN_H - BOTTOM_TAB_H + headerHeight }]}
+            contentContainerStyle={[styles.feed, { paddingTop: totalHeaderH, paddingBottom: 20 + bottomSpace, minHeight: SCREEN_H - bottomBarH + headerHeight }]}
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.achievementsEmpty}>
