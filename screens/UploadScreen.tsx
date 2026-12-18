@@ -11,10 +11,7 @@ import { type Club, type Course, getClubs } from '../services/courses';
 import { getVueltaEnCurso, saveVueltaEnCurso, clearVueltaEnCurso } from '../services/vueltaEnCurso';
 import VueltaEnVivo from '../components/VueltaEnVivo';
 import { getLiveRound, requestLiveRoundPermission, stopLiveRound, updateLiveRound } from '../modules/live-round';
-import { startLiveRound, setLiveRoundLinks, pushLiveRound, endLiveRound } from '../services/liveRounds';
-import SelectorTorneos from '../components/SelectorTorneos';
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../supabase/client';
-import { type TorneoRondaSeleccion, linkRoundToTournaments } from '../services/tournaments';
+import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a',
@@ -260,15 +257,45 @@ function StepNueve({ club, course, label, offset, scores, coursePars, onInc, onD
   );
 }
 
-function StepPublicar({ scores, coursePars, holesPlayed, club, course, saving, seleccionesIniciales, onDone }: {
+function StepPublicar({ scores, coursePars, holesPlayed, club, course, saving, onDone }: {
   scores: number[]; coursePars: number[]; holesPlayed: 9 | 18; club: string; course: string; saving: boolean;
-  seleccionesIniciales: TorneoRondaSeleccion[]; // los torneos que ya se eligieron durante la vuelta en vivo
   onDone: (opts: { photos: string[]; shareOnFeed: boolean; caption: string; selecciones: TorneoRondaSeleccion[] }) => void;
 }) {
+  const { userId } = useAuth();
   const [shareOnFeed, setShareOnFeed] = useState(false);
   const [comment, setComment] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
-  const [selecciones, setSelecciones] = useState<TorneoRondaSeleccion[]>(seleccionesIniciales);
+  const [selecciones, setSelecciones] = useState<TorneoRondaSeleccion[]>([]);
+  const [showTorneos, setShowTorneos] = useState(false);
+  const [torneosActivos, setTorneosActivos] = useState<Tournament[]>([]);
+  const [expandedTorneoId, setExpandedTorneoId] = useState<string | null>(null);
+  const [roundsLoadedByTorneo, setRoundsLoadedByTorneo] = useState<Record<string, number[]>>({});
+  const [loadingRoundsFor, setLoadingRoundsFor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    getMyTournaments(userId)
+      // el cierre por progreso propio es personal, no oculta el torneo para quien todavía tiene rondas por cargar
+      .then(torneos => setTorneosActivos(torneos.filter(t => !t.finalizedManually)))
+      .catch(() => {});
+  }, [userId]);
+
+  const toggleTorneoExpand = async (t: Tournament) => {
+    if (expandedTorneoId === t.id) { setExpandedTorneoId(null); return; }
+    setExpandedTorneoId(t.id);
+    if (!(t.id in roundsLoadedByTorneo) && userId) {
+      setLoadingRoundsFor(t.id);
+      const cargadas = await getMyLoadedRoundIndexes(t.id, userId).catch(() => [] as number[]);
+      setRoundsLoadedByTorneo(prev => ({ ...prev, [t.id]: cargadas }));
+      setLoadingRoundsFor(null);
+    }
+  };
+
+  const toggleRonda = (tournamentId: string, roundIndex: number) => {
+    setSelecciones(prev => prev.some(s => s.tournamentId === tournamentId && s.roundIndex === roundIndex)
+      ? prev.filter(s => !(s.tournamentId === tournamentId && s.roundIndex === roundIndex))
+      : [...prev, { tournamentId, roundIndex }]);
+  };
 
   const jugados = scores.slice(0, holesPlayed);
   const pares = coursePars.slice(0, holesPlayed);
@@ -316,7 +343,62 @@ function StepPublicar({ scores, coursePars, holesPlayed, club, course, saving, s
       </View>
 
       {/* Vincular a torneo */}
-      <SelectorTorneos selecciones={selecciones} onChange={setSelecciones} />
+      {torneosActivos.length > 0 && (
+        <>
+          <TouchableOpacity style={styles.shareToggleRow} onPress={() => setShowTorneos(v => !v)}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.shareToggleTitle}>Vincular a torneo</Text>
+              <Text style={styles.shareToggleSub}>
+                {selecciones.length === 0 ? 'Ninguna seleccionada' : selecciones.map(s => {
+                  const t = torneosActivos.find(t => t.id === s.tournamentId);
+                  return `${t?.name ?? '?'} · Ronda ${s.roundIndex + 1}`;
+                }).join(', ')}
+              </Text>
+            </View>
+            <Ionicons name={showTorneos ? 'chevron-up' : 'chevron-down'} size={18} color={COLORS.muted} />
+          </TouchableOpacity>
+          {showTorneos && (
+            <View style={{ marginBottom: 4 }}>
+              {torneosActivos.map(t => {
+                const totalRondas = t.roundDates.length || 1;
+                const cargadas = roundsLoadedByTorneo[t.id] ?? [];
+                const rondasDisponibles = Array.from({ length: totalRondas }, (_, i) => i).filter(i => !cargadas.includes(i));
+                const seleccionadasEnEsteTorneo = selecciones.filter(s => s.tournamentId === t.id).length;
+                return (
+                  <View key={t.id}>
+                    <TouchableOpacity style={styles.torneoNoneRow} onPress={() => toggleTorneoExpand(t)}>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={[styles.torneoRowText, seleccionadasEnEsteTorneo > 0 && { color: COLORS.white, fontWeight: '600' }]}>{t.name}</Text>
+                        <Text style={styles.torneoRowSub}>{t.modality}{seleccionadasEnEsteTorneo > 0 ? ` · ${seleccionadasEnEsteTorneo} seleccionada${seleccionadasEnEsteTorneo > 1 ? 's' : ''}` : ''}</Text>
+                      </View>
+                      <Ionicons name={expandedTorneoId === t.id ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.dim} />
+                    </TouchableOpacity>
+                    {expandedTorneoId === t.id && (
+                      loadingRoundsFor === t.id ? (
+                        <ActivityIndicator size="small" color={COLORS.lime} style={{ marginVertical: 10 }} />
+                      ) : rondasDisponibles.length === 0 ? (
+                        <Text style={styles.rondaVacioText}>Ya cargaste todas las rondas de este torneo.</Text>
+                      ) : (
+                        <View style={{ marginBottom: 6, marginLeft: 8 }}>
+                          {rondasDisponibles.map(i => {
+                            const sel = selecciones.some(s => s.tournamentId === t.id && s.roundIndex === i);
+                            return (
+                              <TouchableOpacity key={i} style={styles.rondaRow} onPress={() => toggleRonda(t.id, i)}>
+                                <Text style={[styles.rondaRowText, sel && { color: COLORS.white, fontWeight: '600' }]}>Ronda {i + 1}</Text>
+                                {sel && <Ionicons name="checkmark" size={16} color={COLORS.lime} />}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </>
+      )}
 
       {/* Toggle compartir */}
       <TouchableOpacity style={styles.shareToggleRow} onPress={() => setShareOnFeed(v => !v)}>
@@ -404,10 +486,6 @@ export default function UploadScreen() {
   // Se guarda cuándo fue el último cambio hecho en la app para quedarse con el más nuevo.
   const ultimoCambio = useRef(0);
   const [permisoNotif, setPermisoNotif] = useState(0);
-  // Torneos a los que va la vuelta en vivo: se sube hoyo por hoyo para el leaderboard.
-  const [torneosVivo, setTorneosVivo] = useState<TorneoRondaSeleccion[]>([]);
-  const [liveToken, setLiveToken] = useState<string | null>(null);
-  const [nombresTorneos, setNombresTorneos] = useState<Record<string, string>>({});
 
   const traerDeNotificacion = useCallback(() => {
     const n = getLiveRound();
@@ -425,8 +503,6 @@ export default function UploadScreen() {
       setHole(v.hole);
       setMaxHole(v.maxHole ?? v.hole);
       setStartedAt(v.startedAt);
-      setTorneosVivo(v.torneos ?? []);
-      setLiveToken(v.liveToken ?? null);
       setEnVivo(true);
       setStep(5);
       traerDeNotificacion();
@@ -442,7 +518,7 @@ export default function UploadScreen() {
 
   useEffect(() => {
     if (!enVivo || !selected || !startedAt) return;
-    saveVueltaEnCurso({ course: selected, scores, hole, maxHole, startedAt, torneos: torneosVivo, liveToken }).catch(() => {});
+    saveVueltaEnCurso({ course: selected, scores, hole, maxHole, startedAt }).catch(() => {});
     ultimoCambio.current = Date.now();
     updateLiveRound({
       clubName: selected.clubName,
@@ -455,40 +531,8 @@ export default function UploadScreen() {
       maxHole,
       startedAt,
       updatedAt: ultimoCambio.current,
-      sync: liveToken ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY, token: liveToken } : null,
     });
-  }, [enVivo, selected, scores, hole, maxHole, startedAt, permisoNotif, torneosVivo, liveToken]);
-
-  // Vinculada a un torneo: subir cada cambio (agrupando toques seguidos). Sin señal
-  // falla en silencio y el próximo cambio sube todo de nuevo.
-  useEffect(() => {
-    if (!enVivo || !liveToken) return;
-    const t = setTimeout(() => { pushLiveRound(liveToken, scores, maxHole, ultimoCambio.current).catch(() => {}); }, 1200);
-    return () => clearTimeout(t);
-  }, [enVivo, liveToken, scores, maxHole]);
-
-  const cambiarTorneosVivo = async (nuevas: TorneoRondaSeleccion[]) => {
-    if (!userId || !selected) return;
-    const antes = torneosVivo;
-    setTorneosVivo(nuevas);
-    try {
-      if (nuevas.length === 0) {
-        if (liveToken) await endLiveRound(userId);
-        setLiveToken(null);
-        return;
-      }
-      let token = liveToken;
-      if (!token) {
-        token = await startLiveRound({ clubName: selected.clubName, courseName: selected.name, pars: selected.pars, scores, maxHole, updatedAt: Date.now() });
-        setLiveToken(token);
-      }
-      await setLiveRoundLinks(userId, nuevas);
-    } catch (e) {
-      console.error('vincular vuelta en vivo', e);
-      setTorneosVivo(antes);
-      Alert.alert('Sin conexión', 'No pudimos vincular la vuelta al torneo. Probá de nuevo cuando tengas señal.');
-    }
-  };
+  }, [enVivo, selected, scores, hole, maxHole, startedAt, permisoNotif]);
 
   const inc = (i: number) => setScores(s => s.map((v, idx) => idx === i ? v + 1 : v));
   const dec = (i: number) => setScores(s => s.map((v, idx) => idx === i ? Math.max(1, v - 1) : v));
@@ -503,9 +547,6 @@ export default function UploadScreen() {
   const reset = () => {
     clearVueltaEnCurso().catch(() => {});
     stopLiveRound();
-    if (liveToken && userId) endLiveRound(userId).catch(() => {});
-    setLiveToken(null);
-    setTorneosVivo([]);
     setEnVivo(false);
     setHole(0);
     setMaxHole(0);
@@ -608,24 +649,6 @@ export default function UploadScreen() {
           onGoTo={h => { setHole(h); setMaxHole(m => Math.max(m, h)); }}
           onFinish={h => { setHolesPlayed(h); setStep(4); }}
           onAbandon={reset}
-          leaderboard={torneosVivo.length > 0 && (
-            <View style={{ gap: 8, marginTop: 16 }}>
-              {torneosVivo.map(s => (
-                <TouchableOpacity key={s.tournamentId} style={styles.leaderboardBtn} onPress={() => navigation.navigate('TorneoDetail', { torneoId: s.tournamentId })}>
-                  <Ionicons name="trophy-outline" size={16} color={COLORS.lime} />
-                  <Text style={styles.leaderboardBtnText} numberOfLines={1}>Leaderboard en vivo · {nombresTorneos[s.tournamentId] ?? 'Torneo'}</Text>
-                  <Ionicons name="chevron-forward" size={16} color={COLORS.lime} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-          torneos={
-            <SelectorTorneos
-              selecciones={torneosVivo}
-              onChange={cambiarTorneosVivo}
-              onTorneos={ts => setNombresTorneos(Object.fromEntries(ts.map(t => [t.id, t.name])))}
-            />
-          }
         />
       )}
 
@@ -661,7 +684,6 @@ export default function UploadScreen() {
       {step === 4 && (
         <StepPublicar
           scores={scores} coursePars={pars} holesPlayed={holesPlayed} club={club} course={course} saving={saving}
-          seleccionesIniciales={torneosVivo}
           onDone={opts => guardarRonda(holesPlayed, opts)}
         />
       )}
@@ -689,8 +711,6 @@ const styles = StyleSheet.create({
   optionSelected: { },
   optionSub: { fontSize: 11, color: COLORS.dim, marginTop: 2 },
   hintText: { fontSize: 13, color: COLORS.muted, textAlign: 'center', marginTop: 24 },
-  leaderboardBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: COLORS.lime },
-  leaderboardBtnText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.lime },
   shareToggleRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 0.5, borderBottomColor: COLORS.border, marginBottom: 16 },
   shareToggleTitle: { fontSize: 15, fontWeight: '600', color: COLORS.white },
   shareToggleSub: { fontSize: 12, color: COLORS.muted, marginTop: 2 },

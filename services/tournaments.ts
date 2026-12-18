@@ -1,7 +1,6 @@
 import { supabase } from '../supabase/client';
 import { initialsOf } from './rounds';
 import type { HoleResult, TournamentModality } from '../supabase/types';
-import { type LiveScore, getLiveScores } from './liveRounds';
 
 // Nada copiado: participantes traen su perfil por join, y las tarjetas del
 // leaderboard son las rondas reales vinculadas en tournament_rounds. Cantidad
@@ -45,7 +44,6 @@ export interface TournamentParticipant {
 	roundsPlayed: number;
 	vsParTotal: number; // la clasificación se ordena por esto
 	roundScores: Record<string, TournamentRoundScore>; // clave = roundIndex como string
-	live: LiveScore | null; // vuelta que está jugando ahora, vinculada a este torneo
 	joinedAt: Date;
 }
 
@@ -129,15 +127,11 @@ export async function getParticipantPreviews(tournamentId: string, max = 4): Pro
 
 /** Participantes con su perfil actual y sus tarjetas vinculadas, en orden de inscripción. */
 export async function getParticipants(tournamentId: string): Promise<TournamentParticipant[]> {
-	const [{ data, error }, enVivo] = await Promise.all([
-		supabase
-			.from('tournament_participants')
-			.select('user_id, joined_at, profile:profiles(display_name, photo_url, handicap), tournament_rounds(round_index, round:rounds(id, total_score, total_par, vs_par, holes, course_name, club_name, played_on))')
-			.eq('tournament_id', tournamentId)
-			.order('joined_at'),
-		// Si falla (sin señal), el leaderboard se muestra igual con las tarjetas ya publicadas.
-		getLiveScores(tournamentId).catch(() => ({} as Record<string, LiveScore>)),
-	]);
+	const { data, error } = await supabase
+		.from('tournament_participants')
+		.select('user_id, joined_at, profile:profiles(display_name, photo_url, handicap), tournament_rounds(round_index, round:rounds(id, total_score, total_par, vs_par, holes, course_name, club_name, played_on))')
+		.eq('tournament_id', tournamentId)
+		.order('joined_at');
 	if (error) throw error;
 	return data.map((row: any) => {
 		const name: string = row.profile?.display_name ?? 'Jugador';
@@ -167,8 +161,6 @@ export async function getParticipants(tournamentId: string): Promise<TournamentP
 			roundsPlayed: scores.length,
 			vsParTotal: scores.reduce((a, s) => a + s.vsPar, 0),
 			roundScores,
-			// Si ya publicó la tarjeta de esa ronda, manda la publicada.
-			live: enVivo[row.user_id] && !roundScores[String(enVivo[row.user_id].roundIndex)] ? enVivo[row.user_id] : null,
 			joinedAt: new Date(row.joined_at),
 		};
 	});

@@ -25,7 +25,7 @@ function formatVsPar(n: number): string {
  * Carga hoyo por hoyo mientras se juega. No guarda nada por sí misma: recibe el
  * estado y avisa los cambios; UploadScreen lo persiste en el teléfono en cada toque.
  */
-export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeScore, onGoTo, onFinish, onAbandon, leaderboard, torneos }: {
+export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeScore, onGoTo, onFinish, onAbandon }: {
 	course: Course;
 	scores: number[];
 	hole: number;
@@ -34,8 +34,6 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 	onGoTo: (hole: number) => void;
 	onFinish: (holesPlayed: 9 | 18) => void;
 	onAbandon: () => void;
-	leaderboard?: React.ReactNode; // botones para ver el leaderboard de los torneos vinculados
-	torneos?: React.ReactNode; // selector para vincular la vuelta a un torneo
 }) {
 	const par = course.pars[hole];
 	const score = scores[hole];
@@ -126,8 +124,6 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 				</TouchableOpacity>
 			)}
 
-			{leaderboard}
-
 			{/* Mini tarjeta: tocar un hoyo salta a ese hoyo */}
 			{[0, 9].map(offset => (
 				<View key={offset} style={styles.miniRow}>
@@ -148,8 +144,6 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 					})}
 				</View>
 			))}
-
-			{!!torneos && <View style={{ marginTop: 22 }}>{torneos}</View>}
 
 			<TouchableOpacity onPress={confirmarAbandono} style={{ alignSelf: 'center', marginTop: 28 }}>
 				<Text style={styles.abandonar}>Abandonar vuelta</Text>

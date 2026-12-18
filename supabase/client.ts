@@ -5,8 +5,8 @@ import { AppState } from 'react-native';
 
 // La publishable key es pública a propósito: va dentro de la app y la seguridad
 // la ponen las políticas RLS de supabase/schema.sql. La secret key NUNCA va acá.
-export const SUPABASE_URL = 'https://naxlfivgloocaanhwplz.supabase.co';
-export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_DN85ae25XPzWDdOmUQvjcQ_uECRlC9u';
+const SUPABASE_URL = 'https://naxlfivgloocaanhwplz.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_DN85ae25XPzWDdOmUQvjcQ_uECRlC9u';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 	auth: {

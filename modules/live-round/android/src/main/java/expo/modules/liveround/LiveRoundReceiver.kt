@@ -37,18 +37,5 @@ class LiveRoundReceiver : BroadcastReceiver() {
     state.put("updatedAt", System.currentTimeMillis())
     LiveRoundStore.write(context, state)
     LiveRoundNotification.show(context, state)
-
-    // Vinculada a un torneo: subir el cambio. goAsync mantiene vivo el receiver
-    // mientras termina la llamada (en segundo plano, nunca en el hilo principal).
-    if (state.optJSONObject("sync") != null) {
-      val pending = goAsync()
-      Thread {
-        try {
-          LiveRoundSync.push(state)
-        } finally {
-          pending.finish()
-        }
-      }.start()
-    }
   }
 }
