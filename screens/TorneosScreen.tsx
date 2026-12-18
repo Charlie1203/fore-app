@@ -2,7 +2,7 @@ import { View, Text, Image, ScrollView, StyleSheet, TouchableOpacity, ActivityIn
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { type Tournament, getMyTournaments, getParticipantPreviews, estadoDeTorneo, rondaActualDeTorneo, type TorneoEstado } from '../services/tournaments';
 
@@ -53,11 +53,13 @@ function TorneoRow({ torneo, estado, misRoundsPlayed, onPress }: { torneo: Tourn
 function ParticipantesAvatares({ torneoId, count }: { torneoId: string; count: number }) {
   const [previos, setPrevios] = useState<{ uid: string; initials: string; photoURL: string | null }[]>([]);
 
-  useEffect(() => {
+  // Se vuelve a pedir cada vez que se vuelve a la pantalla, como el resto de Torneos:
+  // si alguien cambia su foto, se ve la nueva.
+  useFocusEffect(useCallback(() => {
     let cancelled = false;
     getParticipantPreviews(torneoId).then(list => { if (!cancelled) setPrevios(list); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [torneoId, count]);
+  }, [torneoId, count]));
 
   const extra = count - previos.length;
 

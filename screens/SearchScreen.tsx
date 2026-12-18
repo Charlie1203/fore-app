@@ -892,12 +892,13 @@ export default function SearchScreen() {
   const [clubs, setClubs] = useState<Group[]>([]);
   const [usuarios, setUsuarios] = useState<AppUser[]>([]);
 
-  // Jugadores registrados (hasta 200 por ahora).
-  useEffect(() => {
+  // Jugadores registrados (hasta 200 por ahora). Se recargan al volver a la pestaña,
+  // así se ven las fotos y nombres actuales.
+  useFocusEffect(useCallback(() => {
     listUsers()
       .then(setUsuarios)
       .catch(() => {});
-  }, []);
+  }, []));
 
   // Mis grupos (privados y clubes a los que me sumé) + clubes públicos para descubrir.
   // Se recarga al volver a la pestaña y cuando el detalle avisa que algo cambió.
