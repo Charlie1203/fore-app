@@ -24,6 +24,7 @@ import {
 	type Round, type RoundComment,
 	deleteRound, isRoundLiked, likeRound, unlikeRound, getRoundComments, addRoundComment,
 } from "../services/rounds";
+import DismissKeyboard from "./DismissKeyboard";
 
 const SCREEN_W = Dimensions.get("window").width;
 const SCREEN_H = Dimensions.get("window").height;
@@ -240,7 +241,7 @@ function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { v
 
 	return (
 		<Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-			<View style={{ flex: 1, justifyContent: 'flex-end' }}>
+			<DismissKeyboard style={{ justifyContent: 'flex-end' }}>
 				<TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
 				<View style={styles.commentsSheet}>
 					<View style={styles.commentsHandle} />
@@ -250,7 +251,7 @@ function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { v
 							<Ionicons name="close" size={20} color={COLORS.muted} />
 						</TouchableOpacity>
 					</View>
-					<ScrollView
+					<ScrollView keyboardDismissMode="on-drag"
 						ref={scrollRef}
 						style={{ flex: 1 }}
 						showsVerticalScrollIndicator={false}
@@ -301,7 +302,7 @@ function CommentsSheet({ visible, roundId, count, onClose, onCommentAdded }: { v
 						}
 					</View>
 				</View>
-			</View>
+			</DismissKeyboard>
 		</Modal>
 	);
 }

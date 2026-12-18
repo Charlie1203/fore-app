@@ -108,7 +108,7 @@ export default function AgregarMiembrosScreen() {
         )}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      <ScrollView keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {loading ? (
           <ActivityIndicator color={COLORS.lime} style={{ marginTop: 48 }} />
         ) : candidatos.length === 0 ? (

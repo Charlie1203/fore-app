@@ -15,6 +15,7 @@ import { estadoDeTorneo, joinTournament } from '../services/tournaments';
 import { followDocId, followUser, unfollowUser } from '../services/follows';
 import type { CommentDoc, GroupDoc, GroupMemberDoc, GroupPostDoc, TournamentDoc, UserDoc } from '../firebase/types';
 import { formatFechaTorneo } from './TorneosScreen';
+import DismissKeyboard from '../components/DismissKeyboard';
 
 function GolfBallIcon({ color, size = 16 }: { color: string; size?: number }) {
   const d = [
@@ -171,7 +172,7 @@ function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: 
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <DismissKeyboard style={{ justifyContent: 'flex-end' }}>
       <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
       <View style={styles.commentsSheet}>
         <View style={styles.commentsHandle} />
@@ -212,7 +213,7 @@ function CommentsSheet({ visible, onClose, count, groupId, postId }: { visible: 
           )}
         </View>
       </View>
-      </View>
+      </DismissKeyboard>
     </Modal>
   );
 }
@@ -387,7 +388,7 @@ function PostComposer({ visible, onClose, onPublish }: {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <DismissKeyboard style={{ justifyContent: 'flex-end' }}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={handleClose} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.composerSheet}>
@@ -444,7 +445,7 @@ function PostComposer({ visible, onClose, onPublish }: {
           </View>
         </View>
       </KeyboardAvoidingView>
-      </View>
+      </DismissKeyboard>
     </Modal>
   );
 }

@@ -19,6 +19,7 @@ import type { UserDoc } from '../firebase/types';
 import { type Round, getUserRounds } from '../services/rounds';
 import { followDocId, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
+import DismissKeyboard from '../components/DismissKeyboard';
 
 const COLORS = {
   bg: '#0f0f0f',
@@ -122,7 +123,7 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <DismissKeyboard style={{ justifyContent: 'flex-end' }}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[epStyles.sheet, { paddingBottom: insets.bottom + 16 }]}>
@@ -187,7 +188,7 @@ function EditProfileModal({ visible, onClose }: { visible: boolean; onClose: () 
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
-      </View>
+      </DismissKeyboard>
     </Modal>
   );
 }

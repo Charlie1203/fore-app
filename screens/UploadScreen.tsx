@@ -100,7 +100,7 @@ function StepCancha({ club, course, onNext }: {
   };
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
+    <ScrollView keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
       <Text style={styles.stepTitle}>¿Dónde jugaste?</Text>
 
       <View style={styles.searchBox}>
@@ -216,7 +216,7 @@ function StepNueve({ club, course, label, offset, scores, onInc, onDec, footer }
   const vsPar = totalScore - totalPar;
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
+    <ScrollView keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
       <View style={styles.coursePill}>
         <Ionicons name="location-outline" size={14} color={COLORS.muted} />
         <Text style={styles.coursePillText}>{club} · {course}</Text>
@@ -322,7 +322,7 @@ function StepPublicar({ scores, holesPlayed, club, course, saving, onDone }: {
   const removePhoto = (i: number) => setPhotos(prev => prev.filter((_, idx) => idx !== i));
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
+    <ScrollView keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.stepContent}>
 
       <View style={styles.summaryPill}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>

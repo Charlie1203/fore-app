@@ -24,6 +24,7 @@ import FollowListScreen from "./screens/FollowListScreen";
 import LoginScreen from "./screens/auth/LoginScreen";
 import RegisterScreen from "./screens/auth/RegisterScreen";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import DismissKeyboard from "./components/DismissKeyboard";
 
 const Tab = createBottomTabNavigator();
 const AuthStackNav = createNativeStackNavigator();
@@ -153,10 +154,12 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NavigationContainer>
-          <StatusBar style="light" />
-          <RootNavigator />
-        </NavigationContainer>
+        <DismissKeyboard>
+          <NavigationContainer>
+            <StatusBar style="light" />
+            <RootNavigator />
+          </NavigationContainer>
+        </DismissKeyboard>
       </AuthProvider>
     </SafeAreaProvider>
   );

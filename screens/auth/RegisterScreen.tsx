@@ -148,7 +148,7 @@ export default function RegisterScreen() {
 	return (
 		<SafeAreaView style={styles.container} edges={['top', 'bottom']}>
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-				<ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+				<ScrollView keyboardDismissMode="on-drag" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 					<Image source={require('../../assets/images/logo-full.png')} style={styles.logoImg} resizeMode="contain" />
 					<Text style={styles.subtitle}>
 						{step === 'credentials' ? 'Creá tu cuenta' : 'Elegí tu nombre de usuario'}

@@ -108,7 +108,7 @@ export default function InvitarJugadoresScreen() {
         )}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
+      <ScrollView keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
         {loading ? (
           <ActivityIndicator color={COLORS.lime} style={{ marginTop: 48 }} />
         ) : filtrados.length === 0 ? (
