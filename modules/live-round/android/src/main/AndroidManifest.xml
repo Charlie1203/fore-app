@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android 13+: hace falta pedir permiso para mostrar notificaciones -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!-- Recibe los toques en los botones de la notificación (−1, +1, siguiente hoyo),
+         aunque la app esté cerrada o el teléfono bloqueado. No se expone a otras apps. -->
+    <receiver
+      android:name="expo.modules.liveround.LiveRoundReceiver"
+      android:exported="false" />
+  </application>
+</manifest>

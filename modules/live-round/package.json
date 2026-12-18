@@ -1,0 +1,7 @@
+{
+  "name": "live-round",
+  "version": "0.1.0",
+  "description": "Notificacion fija de Android con botones para cargar la vuelta en vivo",
+  "main": "index.ts",
+  "private": true
+}

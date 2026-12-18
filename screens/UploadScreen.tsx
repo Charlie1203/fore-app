@@ -1,6 +1,6 @@
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, TextInput, Image, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, TextInput, Image, Alert, ActivityIndicator, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ import { createRound, getUserRounds } from '../services/rounds';
 import { type Club, type Course, getClubs } from '../services/courses';
 import { getVueltaEnCurso, saveVueltaEnCurso, clearVueltaEnCurso } from '../services/vueltaEnCurso';
 import VueltaEnVivo from '../components/VueltaEnVivo';
+import { getLiveRound, requestLiveRoundPermission, stopLiveRound, updateLiveRound } from '../modules/live-round';
 import { type Tournament, type TorneoRondaSeleccion, linkRoundToTournaments, getMyTournaments, getMyLoadedRoundIndexes } from '../services/tournaments';
 
 const COLORS = {
@@ -481,6 +482,18 @@ export default function UploadScreen() {
   const [hole, setHole] = useState(0);
   const [maxHole, setMaxHole] = useState(0);
   const [startedAt, setStartedAt] = useState<string | null>(null);
+  // Android: la notificación fija también puede cambiar la vuelta (−1 / +1 / siguiente).
+  // Se guarda cuándo fue el último cambio hecho en la app para quedarse con el más nuevo.
+  const ultimoCambio = useRef(0);
+  const [permisoNotif, setPermisoNotif] = useState(0);
+
+  const traerDeNotificacion = useCallback(() => {
+    const n = getLiveRound();
+    if (!n || n.updatedAt <= ultimoCambio.current) return;
+    setScores(n.scores);
+    setHole(n.hole);
+    setMaxHole(n.maxHole);
+  }, []);
 
   useEffect(() => {
     getVueltaEnCurso().then(v => {
@@ -492,13 +505,34 @@ export default function UploadScreen() {
       setStartedAt(v.startedAt);
       setEnVivo(true);
       setStep(5);
+      traerDeNotificacion();
     });
-  }, []);
+  }, [traerDeNotificacion]);
+
+  // Al volver a la app, levantar lo que se haya cargado desde la notificación.
+  useEffect(() => {
+    if (!enVivo) return;
+    const sub = AppState.addEventListener('change', estado => { if (estado === 'active') traerDeNotificacion(); });
+    return () => sub.remove();
+  }, [enVivo, traerDeNotificacion]);
 
   useEffect(() => {
     if (!enVivo || !selected || !startedAt) return;
     saveVueltaEnCurso({ course: selected, scores, hole, maxHole, startedAt }).catch(() => {});
-  }, [enVivo, selected, scores, hole, maxHole, startedAt]);
+    ultimoCambio.current = Date.now();
+    updateLiveRound({
+      clubName: selected.clubName,
+      courseName: selected.name,
+      frontLabel: selected.frontLabel,
+      backLabel: selected.backLabel,
+      pars: selected.pars,
+      scores,
+      hole,
+      maxHole,
+      startedAt,
+      updatedAt: ultimoCambio.current,
+    });
+  }, [enVivo, selected, scores, hole, maxHole, startedAt, permisoNotif]);
 
   const inc = (i: number) => setScores(s => s.map((v, idx) => idx === i ? v + 1 : v));
   const dec = (i: number) => setScores(s => s.map((v, idx) => idx === i ? Math.max(1, v - 1) : v));
@@ -512,6 +546,7 @@ export default function UploadScreen() {
 
   const reset = () => {
     clearVueltaEnCurso().catch(() => {});
+    stopLiveRound();
     setEnVivo(false);
     setHole(0);
     setMaxHole(0);
@@ -594,6 +629,8 @@ export default function UploadScreen() {
               setMaxHole(0);
               setStartedAt(new Date().toISOString());
               setEnVivo(true);
+              // Android 13+: permiso para la notificación; al darlo, se vuelve a mostrar.
+              requestLiveRoundPermission().then(ok => { if (ok) setPermisoNotif(n => n + 1); }).catch(() => {});
               setStep(5);
             } else {
               setStep(2);
