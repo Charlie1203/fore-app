@@ -52,7 +52,6 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 	// sin querer), y también desde el 10 si todavía no se cargó nada más adelante.
 	// Se guardan solo los primeros 9 (UploadScreen corta en holesPlayed).
 	const puedeTerminarEn9 = hole === 8 || (hole === 9 && maxHole === 9);
-	const corrigiendo = hole < maxHole;
 
 	const confirmarAbandono = () => {
 		Alert.alert('Abandonar vuelta', 'Se borra lo que cargaste de esta vuelta. ¿Seguro?', [
@@ -119,11 +118,6 @@ export default function VueltaEnVivo({ course, scores, hole, maxHole, onChangeSc
 					</TouchableOpacity>
 				)}
 			</View>
-			{corrigiendo && (
-				<TouchableOpacity onPress={() => onGoTo(maxHole)} style={{ alignSelf: 'center', marginTop: 14 }}>
-					<Text style={styles.volver}>Volver al hoyo {maxHole + 1} →</Text>
-				</TouchableOpacity>
-			)}
 			{puedeTerminarEn9 && (
 				<TouchableOpacity onPress={() => onFinish(9)} style={{ alignSelf: 'center', marginTop: 14 }}>
 					<Text style={styles.link}>{hole === 8 ? 'Jugué solo 9 hoyos, terminar acá' : '¿Jugaste solo 9? Terminar con 9 hoyos'}</Text>
@@ -181,7 +175,6 @@ const styles = StyleSheet.create({
 	navText: { fontSize: 15, fontWeight: '700', color: COLORS.white },
 	navTextPrimary: { fontSize: 15, fontWeight: '800', color: '#0f0f0f' },
 	link: { fontSize: 13, color: COLORS.muted, textDecorationLine: 'underline' },
-	volver: { fontSize: 14, color: COLORS.lime, fontWeight: '700' },
 	miniRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 18 },
 	miniCell: { width: 34, alignItems: 'center', paddingVertical: 6, borderRadius: 8 },
 	miniCellActive: { backgroundColor: '#1a2a0a' },
