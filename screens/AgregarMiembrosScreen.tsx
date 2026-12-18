@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../firebase/config';
-import { collection, query, limit, getDocs, doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { listUsers } from '../services/profiles';
 import { addMemberToGroup } from '../services/groups';
 import type { UserDoc, GroupDoc } from '../firebase/types';
 
@@ -33,10 +34,10 @@ export default function AgregarMiembrosScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Usuarios registrados (hasta 50 por ahora; con más gente esto pasa a búsqueda por prefijo).
+  // Usuarios registrados (hasta 200; con más gente esto pasa a búsqueda del lado del servidor).
   useEffect(() => {
-    getDocs(query(collection(db, 'users'), limit(50)))
-      .then(snap => setUsuarios(snap.docs.map(d => d.data() as UserDoc)))
+    listUsers()
+      .then(setUsuarios)
       .catch(() => Alert.alert('Error', 'No se pudieron cargar los jugadores.'))
       .finally(() => setLoading(false));
   }, []);

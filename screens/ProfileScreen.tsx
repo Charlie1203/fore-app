@@ -10,14 +10,12 @@ import { Ionicons } from '@expo/vector-icons';
 import PagerView from 'react-native-pager-view';
 import { useAuth } from '../context/AuthContext';
 import { logout } from '../services/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase/config';
 import { getProfile, getProfileStats, toLegacyUserDoc, updateProfile, uploadAvatar } from '../services/profiles';
 import { isValidUsernameFormat } from '../services/usernames';
 import * as ImagePicker from 'expo-image-picker';
 import type { UserDoc } from '../firebase/types';
 import { type Round, getUserRounds } from '../services/rounds';
-import { followDocId, followUser, unfollowUser } from '../services/follows';
+import { isFollowing, followUser, unfollowUser } from '../services/follows';
 import RoundCard from '../components/RoundCard';
 import DismissKeyboard from '../components/DismissKeyboard';
 
@@ -221,7 +219,7 @@ export type ViewUser = {
 };
 
 export default function ProfileScreen() {
-  const { userDoc, firebaseUser } = useAuth();
+  const { userDoc, firebaseUser, refreshProfile } = useAuth();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const viewUser: ViewUser | undefined = route.params?.viewUser;
@@ -260,8 +258,16 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     if (!viewUser?.uid || !firebaseUser) return;
-    return onSnapshot(doc(db, 'follows', followDocId(firebaseUser.uid, viewUser.uid)), snap => setFollowing(snap.exists()));
+    isFollowing(firebaseUser.uid, viewUser.uid).then(setFollowing).catch(() => {});
   }, [viewUser?.uid, firebaseUser?.uid]);
+
+  // Después de seguir/dejar de seguir: recontar seguidores del perfil visto y
+  // seguidos propios (los contadores salen de la vista profile_stats).
+  const recargarContadores = async (uid: string) => {
+    const [p, st] = await Promise.all([getProfile(uid), getProfileStats(uid)]);
+    if (p) setViewUserDoc(toLegacyUserDoc(p, st, ''));
+    await refreshProfile();
+  };
 
   const onPressFollow = async () => {
     if (!viewUser?.uid || !firebaseUser || !userDoc || followBusy) return;
@@ -271,7 +277,7 @@ export default function ProfileScreen() {
         {
           text: 'Dejar de seguir', style: 'destructive', onPress: async () => {
             setFollowBusy(true);
-            try { await unfollowUser(firebaseUser.uid, viewUser.uid); }
+            try { await unfollowUser(firebaseUser.uid, viewUser.uid); setFollowing(false); recargarContadores(viewUser.uid).catch(() => {}); }
             catch { Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.'); }
             finally { setFollowBusy(false); }
           },
@@ -279,7 +285,7 @@ export default function ProfileScreen() {
       ]);
     } else {
       setFollowBusy(true);
-      try { await followUser(firebaseUser.uid, viewUser.uid); }
+      try { await followUser(firebaseUser.uid, viewUser.uid); setFollowing(true); recargarContadores(viewUser.uid).catch(() => {}); }
       catch { Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.'); }
       finally { setFollowBusy(false); }
     }

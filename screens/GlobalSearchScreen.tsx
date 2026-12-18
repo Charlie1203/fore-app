@@ -12,9 +12,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, getDocs, limit, query as fbQuery } from 'firebase/firestore';
 import type { UserDoc } from '../firebase/types';
+import { listUsers } from '../services/profiles';
 
 const COLORS = {
   bg: '#0f0f0f',
@@ -38,8 +37,9 @@ export default function GlobalSearchScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getDocs(fbQuery(collection(db, 'users'), limit(50)))
-      .then(snap => setUsuarios(snap.docs.map(d => d.data() as UserDoc)))
+    listUsers()
+      .then(setUsuarios)
+      .catch(e => console.error('No se pudieron cargar los jugadores', e))
       .finally(() => setLoading(false));
   }, []);
 

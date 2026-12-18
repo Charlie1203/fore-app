@@ -4,9 +4,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, getDocs, limit, query } from 'firebase/firestore';
 import type { UserDoc } from '../firebase/types';
+import { listUsers } from '../services/profiles';
 import { addParticipantToTournament } from '../services/tournaments';
 
 const COLORS = {
@@ -44,8 +43,9 @@ export default function InvitarJugadoresScreen() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    getDocs(query(collection(db, 'users'), limit(50)))
-      .then(snap => setUsuarios(snap.docs.map(d => d.data() as UserDoc)))
+    listUsers()
+      .then(setUsuarios)
+      .catch(e => console.error('No se pudieron cargar los jugadores', e))
       .finally(() => setLoading(false));
   }, []);
 

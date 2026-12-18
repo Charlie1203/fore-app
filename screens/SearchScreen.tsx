@@ -12,7 +12,8 @@ import { collection, query, where, orderBy, onSnapshot, doc, getDoc, setDoc, del
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { joinGroup, removeMemberFromGroup, deleteGroup } from '../services/groups';
 import { estadoDeTorneo, joinTournament } from '../services/tournaments';
-import { followDocId, followUser, unfollowUser } from '../services/follows';
+import { isFollowing, followUser, unfollowUser } from '../services/follows';
+import { listUsers } from '../services/profiles';
 import type { CommentDoc, GroupDoc, GroupMemberDoc, GroupPostDoc, TournamentDoc, UserDoc } from '../firebase/types';
 import { formatFechaTorneo } from './TorneosScreen';
 import DismissKeyboard from '../components/DismissKeyboard';
@@ -871,7 +872,7 @@ function PlayerRow({ user }: { user: UserDoc }) {
 
   useEffect(() => {
     if (!firebaseUser) return;
-    return onSnapshot(doc(db, 'follows', followDocId(firebaseUser.uid, user.uid)), snap => setFollowing(snap.exists()));
+    isFollowing(firebaseUser.uid, user.uid).then(setFollowing).catch(() => {});
   }, [firebaseUser?.uid, user.uid]);
 
   const toggleFollow = async () => {
@@ -880,6 +881,7 @@ function PlayerRow({ user }: { user: UserDoc }) {
     try {
       if (following) await unfollowUser(firebaseUser.uid, user.uid);
       else await followUser(firebaseUser.uid, user.uid);
+      setFollowing(!following);
     } catch {
       Alert.alert('Error', 'No pudimos completar la acción. Probá de nuevo.');
     } finally {
@@ -926,10 +928,10 @@ export default function SearchScreen() {
   const [clubs, setClubs] = useState<GroupDoc[]>([]);
   const [usuarios, setUsuarios] = useState<UserDoc[]>([]);
 
-  // Jugadores registrados (hasta 50 por ahora).
+  // Jugadores registrados (hasta 200 por ahora).
   useEffect(() => {
-    getDocs(query(collection(db, 'users'), limit(50)))
-      .then(snap => setUsuarios(snap.docs.map(d => d.data() as UserDoc)))
+    listUsers()
+      .then(setUsuarios)
       .catch(() => {});
   }, []);
 

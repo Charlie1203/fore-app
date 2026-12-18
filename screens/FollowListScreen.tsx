@@ -4,9 +4,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase/config';
-import { collection, query, where, onSnapshot, getDocs, documentId } from 'firebase/firestore';
-import type { FollowDoc, UserDoc } from '../firebase/types';
+import type { UserDoc } from '../firebase/types';
+import { getFollowList } from '../services/follows';
 
 const COLORS = {
   bg: '#0f0f0f', card: '#1a1a1a', border: '#2a2a2a',
@@ -39,19 +38,13 @@ export default function FollowListScreen() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const field = mode === 'followers' ? 'followingUid' : 'followerUid';
-    const q = query(collection(db, 'follows'), where(field, '==', uid));
-    // Los uids de follows no traen nombre — se busca el UserDoc real de cada uno
-    // para no mostrar nunca un nombre viejo si la persona lo cambió después.
-    const unsubscribe = onSnapshot(q, async snap => {
-      const otherField = mode === 'followers' ? 'followerUid' : 'followingUid';
-      const uids = snap.docs.map(d => (d.data() as FollowDoc)[otherField]).slice(0, 30);
-      if (uids.length === 0) { setUsers([]); setLoading(false); return; }
-      const usersSnap = await getDocs(query(collection(db, 'users'), where(documentId(), 'in', uids)));
-      setUsers(usersSnap.docs.map(d => d.data() as UserDoc));
-      setLoading(false);
-    }, () => setLoading(false));
-    return unsubscribe;
+    // El perfil de cada uno viene por join, así nunca se muestra un nombre viejo.
+    let cancelled = false;
+    getFollowList(uid, mode)
+      .then(list => { if (!cancelled) setUsers(list); })
+      .catch(e => console.error('No se pudo cargar la lista', e))
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [uid, mode]);
 
   const abrirPerfil = (u: UserDoc) => {

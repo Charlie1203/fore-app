@@ -14,6 +14,17 @@ export async function getProfileStats(id: string): Promise<ProfileStats | null> 
 	return data;
 }
 
+/**
+ * Jugadores para los buscadores y selectores (buscar, agregar miembros,
+ * invitar a torneo). Cada pantalla filtra por nombre/usuario en el teléfono.
+ * Cuando haya muchos usuarios conviene pasar a una búsqueda del lado del servidor.
+ */
+export async function listUsers(max = 200): Promise<UserDoc[]> {
+	const { data, error } = await supabase.from('profiles').select('*').order('display_name').limit(max);
+	if (error) throw error;
+	return data.map(p => toLegacyUserDoc(p, null, ''));
+}
+
 export async function updateProfile(id: string, patch: ProfileUpdate): Promise<void> {
 	const { error } = await supabase.from('profiles').update(patch).eq('id', id);
 	if (error) throw error;
