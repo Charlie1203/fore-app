@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notificación achicada (Android 12+ le da ~48dp de alto): hoyo/par a la izquierda,
+     − golpes + y siguiente hoyo a la derecha. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:background="@drawable/lr_card_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingEnd="8dp">
+
+  <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/lr_c_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textColor="#FFF0F0F0"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/lr_c_total"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textColor="#FFC8E03A"
+        android:textSize="12sp" />
+  </LinearLayout>
+
+  <TextView
+      android:id="@+id/lr_c_minus"
+      android:layout_width="34dp"
+      android:layout_height="34dp"
+      android:background="@drawable/lr_circle_btn"
+      android:gravity="center"
+      android:text="−"
+      android:textColor="#FFF0F0F0"
+      android:textSize="20sp"
+      android:textStyle="bold" />
+
+  <TextView
+      android:id="@+id/lr_c_score"
+      android:layout_width="36dp"
+      android:layout_height="wrap_content"
+      android:gravity="center"
+      android:textColor="#FFF0F0F0"
+      android:textSize="22sp"
+      android:textStyle="bold" />
+
+  <TextView
+      android:id="@+id/lr_c_plus"
+      android:layout_width="34dp"
+      android:layout_height="34dp"
+      android:background="@drawable/lr_circle_btn"
+      android:gravity="center"
+      android:text="+"
+      android:textColor="#FFF0F0F0"
+      android:textSize="20sp"
+      android:textStyle="bold" />
+
+  <TextView
+      android:id="@+id/lr_c_next"
+      android:layout_width="34dp"
+      android:layout_height="34dp"
+      android:layout_marginStart="8dp"
+      android:background="@drawable/lr_primary_btn"
+      android:gravity="center"
+      android:text="▶"
+      android:textColor="#FF0F0F0F"
+      android:textSize="14sp"
+      android:textStyle="bold" />
+</LinearLayout>

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Recibe los toques en los botones de la notificación. Corre aunque la app esté
+ * Recibe los toques en los botones de la notificación (−, +, hoyo anterior y siguiente). Corre aunque la app esté
  * cerrada: lee la vuelta del teléfono, la actualiza, la guarda y redibuja la
  * notificación. Cuando la app vuelve a primer plano, levanta estos cambios.
  */
@@ -27,6 +27,10 @@ class LiveRoundReceiver : BroadcastReceiver() {
         val next = hole + 1
         state.put("hole", next)
         state.put("maxHole", maxOf(state.optInt("maxHole", hole), next))
+      }
+      LiveRoundNotification.ACTION_PREV -> if (hole > 0) {
+        // Volver para corregir: los hoyos siguientes siguen jugados (maxHole no cambia).
+        state.put("hole", hole - 1)
       }
       else -> return
     }
